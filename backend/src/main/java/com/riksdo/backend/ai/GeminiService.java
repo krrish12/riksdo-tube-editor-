@@ -34,9 +34,11 @@ public class GeminiService {
         String instruction = """
             You are a professional mobile video producer. Create a production-ready storyboard.
             Return valid JSON only, with keys: title, logline, narration, scenes.
-            scenes must be an array. Each scene must contain: sceneNumber, durationSeconds,
-            visualPrompt, narration, onScreenText, cameraDirection, transition.
-            Respect the requested total duration, language, aspect ratio and input mode.
+            scenes must be an array containing between 2 and 20 scenes. Each scene must contain:
+            sceneNumber, durationSeconds, visualPrompt, narration, onScreenText, cameraDirection,
+            transition. Set each durationSeconds to an integer from 5 to 15 and distribute scene
+            durations so their sum approximates the requested total project duration. Respect the
+            requested language, aspect ratio and input mode.
             Write narration naturally in the requested language. Keep visual prompts detailed
             and suitable for a general audience. Do not claim that video has already been rendered.
             """;
