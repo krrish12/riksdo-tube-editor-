@@ -1,13 +1,19 @@
 package com.riksdo.tubeeditor
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class StoryboardResult(val json: String, val model: String)
@@ -16,6 +22,7 @@ class GeminiApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(180, TimeUnit.SECONDS)
         .build()
 
     private fun request(path: String, payload: JSONObject? = null): Request {
@@ -33,7 +40,9 @@ class GeminiApi {
             if (!response.isSuccessful) {
                 val message = runCatching {
                     val json = JSONObject(responseText)
-                    json.optString("detail").ifBlank { json.optJSONObject("error")?.optString("message").orEmpty() }
+                    json.optString("detail").ifBlank {
+                        json.optJSONObject("error")?.optString("message").orEmpty()
+                    }
                 }.getOrDefault("")
                 throw IOException(message.ifBlank {
                     "Backend error (${response.code}). Check backend URL and provider configuration."
@@ -71,15 +80,135 @@ class GeminiApi {
     }
 
     suspend fun checkVideo(interactionId: String): JSONObject = withContext(Dispatchers.IO) {
-        val encoded = java.net.URLEncoder.encode(interactionId, Charsets.UTF_8.name())
+        val encoded = URLEncoder.encode(interactionId, Charsets.UTF_8.name())
         executeJson(request("/api/v1/videos/operations?name=$encoded"))
     }
 
     suspend fun downloadVideo(interactionId: String): ByteArray = withContext(Dispatchers.IO) {
-        val encoded = java.net.URLEncoder.encode(interactionId, Charsets.UTF_8.name())
+        val encoded = URLEncoder.encode(interactionId, Charsets.UTF_8.name())
         client.newCall(request("/api/v1/videos/download?interactionId=$encoded")).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Video download failed (${response.code}).")
             response.body?.bytes() ?: throw IOException("Downloaded video was empty.")
         }
+    }
+
+    suspend fun generateFullProject(
+        storyboardJson: String,
+        aspectRatio: String,
+        fallbackClipDuration: Int,
+        imageBase64: String?,
+        imageMimeType: String?,
+        cacheDir: File,
+        onProgress: (String) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val scenes = runCatching {
+            JSONObject(storyboardJson).optJSONArray("scenes")
+        }.getOrNull() ?: throw IOException("The storyboard has no readable scenes. Generate the script again.")
+        if (scenes.length() < 2) {
+            throw IOException("The storyboard needs at least 2 scenes. Generate the script again.")
+        }
+        if (scenes.length() > 20) {
+            throw IOException("This project has more than 20 scenes. Shorten the storyboard before rendering.")
+        }
+
+        val sceneFiles = mutableListOf<File>()
+        try {
+            for (index in 0 until scenes.length()) {
+                val scene = scenes.optJSONObject(index)
+                    ?: throw IOException("Storyboard scene ${index + 1} is invalid.")
+                val visual = scene.optString("visualPrompt").ifBlank {
+                    scene.optString("description")
+                }
+                if (visual.isBlank()) throw IOException("Scene ${index + 1} has no visual prompt.")
+
+                val narration = scene.optString("narration")
+                val screenText = scene.optString("onScreenText")
+                val camera = scene.optString("cameraDirection")
+                val transition = scene.optString("transition")
+                val scenePrompt = buildString {
+                    append(visual)
+                    if (camera.isNotBlank()) append(". Camera direction: ").append(camera)
+                    if (narration.isNotBlank()) append(". Spoken narration in the requested project language: ").append(narration)
+                    if (screenText.isNotBlank()) append(". On-screen text: ").append(screenText)
+                    if (transition.isNotBlank()) append(". Ending transition: ").append(transition)
+                    append(". Maintain a polished cinematic style, coherent visual continuity, clear natural voice, and synchronized ambient audio.")
+                }
+                val sceneDuration = scene.optInt("durationSeconds", fallbackClipDuration).coerceIn(5, 15)
+                withContext(Dispatchers.Main) {
+                    onProgress("Generating scene ${index + 1} of ${scenes.length()} (${sceneDuration}s)…")
+                }
+
+                val started = generateVideo(
+                    scenePrompt,
+                    aspectRatio,
+                    sceneDuration,
+                    if (index == 0) imageBase64 else null,
+                    if (index == 0) imageMimeType else null
+                )
+                val interactionId = started.optString("interactionId")
+                if (interactionId.isBlank()) throw IOException("Gemini did not return an ID for scene ${index + 1}.")
+
+                var ready = false
+                var failure: String? = null
+                repeat(60) {
+                    delay(8_000)
+                    val state = checkVideo(interactionId)
+                    when (state.optString("status")) {
+                        "SUCCEEDED" -> { ready = true; return@repeat }
+                        "FAILED" -> {
+                            failure = state.optString("error", "Scene ${index + 1} generation failed.")
+                            return@repeat
+                        }
+                    }
+                    if (ready || failure != null) return@repeat
+                }
+                if (failure != null) throw IOException(failure)
+                if (!ready) throw IOException("Scene ${index + 1} is still processing. Try checking again later.")
+
+                withContext(Dispatchers.Main) {
+                    onProgress("Downloading scene ${index + 1} of ${scenes.length()}…")
+                }
+                val clip = downloadVideo(interactionId)
+                if (clip.isEmpty()) throw IOException("Gemini returned an empty clip for scene ${index + 1}.")
+                val clipFile = File(cacheDir, "riksdo-scene-${index + 1}.mp4")
+                clipFile.writeBytes(clip)
+                sceneFiles.add(clipFile)
+            }
+
+            withContext(Dispatchers.Main) { onProgress("Assembling ${sceneFiles.size} scenes into one MP4…") }
+            mergeSceneFiles(sceneFiles, File(cacheDir, "riksdo-final-project.mp4"))
+        } finally {
+            sceneFiles.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    private fun mergeSceneFiles(clips: List<File>, output: File): File {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+        clips.forEach { file ->
+            multipart.addFormDataPart(
+                "clips", file.name,
+                file.asRequestBody("video/mp4".toMediaType())
+            )
+        }
+        val mergeClient = client.newBuilder()
+            .readTimeout(8, TimeUnit.MINUTES)
+            .writeTimeout(8, TimeUnit.MINUTES)
+            .callTimeout(9, TimeUnit.MINUTES)
+            .build()
+        val request = Request.Builder()
+            .url("${BuildConfig.BACKEND_BASE_URL.trimEnd('/')}/api/v1/videos/merge")
+            .post(multipart.build())
+            .build()
+        mergeClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = response.body?.string().orEmpty()
+                throw IOException(detail.ifBlank { "Video assembly failed (${response.code})." })
+            }
+            val body = response.body ?: throw IOException("Video assembly returned an empty response.")
+            FileOutputStream(output).use { destination -> body.byteStream().use { it.copyTo(destination) } }
+        }
+        if (!output.exists() || output.length() == 0L) throw IOException("The assembled MP4 is empty.")
+        return output
     }
 }
