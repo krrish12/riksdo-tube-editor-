@@ -64,8 +64,7 @@ public class OmniVideoService {
                 "type", "video",
                 "duration", duration + "s",
                 "resolution", "720p",
-                "aspect_ratio", ratio,
-                "delivery", "inline"
+                "aspect_ratio", ratio
             )
         );
 
