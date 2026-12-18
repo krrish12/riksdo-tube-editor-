@@ -64,7 +64,8 @@ public class OmniVideoService {
                 "type", "video",
                 "duration", duration + "s",
                 "resolution", "720p",
-                "aspect_ratio", ratio
+                "aspect_ratio", ratio,
+                "delivery", "inline"
             )
         );
 
@@ -101,7 +102,7 @@ public class OmniVideoService {
         if ("completed".equalsIgnoreCase(state)) {
             if (findVideoData(response) == null) {
                 return Map.of("status", "FAILED", "error",
-                    "Gemini completed the interaction but did not return an MP4 video.");
+                    "Gemini completed the interaction but did not return an inline MP4 video.");
             }
             return Map.of("status", "SUCCEEDED", "downloadReady", true,
                 "message", "Your video is ready to download.");
@@ -120,7 +121,7 @@ public class OmniVideoService {
         String encoded = findVideoData(response);
         if (encoded == null) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "Gemini completed the interaction without returning video data.");
+                "Gemini completed the interaction without returning inline video data.");
         }
         try {
             return Base64.getDecoder().decode(encoded);
