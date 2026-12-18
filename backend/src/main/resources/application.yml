@@ -10,3 +10,7 @@ riksdo:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-2.5-flash}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+  veo:
+    api-key: ${VEO_API_KEY:${GEMINI_API_KEY:}}
+    model: ${VEO_MODEL:veo-3.1-generate-preview}
+    base-url: ${VEO_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
