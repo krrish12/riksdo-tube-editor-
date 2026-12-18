@@ -15,7 +15,7 @@ data class StoryboardResult(val json: String, val model: String)
 class GeminiApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
         .build()
 
     private fun request(path: String, payload: JSONObject? = null): Request {
@@ -31,8 +31,10 @@ class GeminiApi {
         client.newCall(request).execute().use { response ->
             val responseText = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                val message = runCatching { JSONObject(responseText).optString("detail") }
-                    .getOrDefault("")
+                val message = runCatching {
+                    val json = JSONObject(responseText)
+                    json.optString("detail").ifBlank { json.optJSONObject("error")?.optString("message").orEmpty() }
+                }.getOrDefault("")
                 throw IOException(message.ifBlank {
                     "Backend error (${response.code}). Check backend URL and provider configuration."
                 })
@@ -55,17 +57,29 @@ class GeminiApi {
         StoryboardResult(result.optString("storyboardJson"), result.optString("model", "Gemini"))
     }
 
-    suspend fun generateVideo(prompt: String, aspectRatio: String, durationSeconds: Int): JSONObject =
-        withContext(Dispatchers.IO) {
-            val payload = JSONObject()
-                .put("prompt", prompt)
-                .put("aspectRatio", aspectRatio)
-                .put("durationSeconds", durationSeconds)
-            executeJson(request("/api/v1/videos/generate", payload))
-        }
+    suspend fun generateVideo(
+        prompt: String, aspectRatio: String, durationSeconds: Int,
+        imageBase64: String? = null, imageMimeType: String? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("prompt", prompt)
+            .put("aspectRatio", aspectRatio)
+            .put("durationSeconds", durationSeconds)
+        if (imageBase64 != null) payload.put("imageBase64", imageBase64)
+        if (imageMimeType != null) payload.put("imageMimeType", imageMimeType)
+        executeJson(request("/api/v1/videos/generate", payload))
+    }
 
-    suspend fun checkVideo(operationName: String): JSONObject = withContext(Dispatchers.IO) {
-        val encoded = java.net.URLEncoder.encode(operationName, Charsets.UTF_8.name())
+    suspend fun checkVideo(interactionId: String): JSONObject = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(interactionId, Charsets.UTF_8.name())
         executeJson(request("/api/v1/videos/operations?name=$encoded"))
+    }
+
+    suspend fun downloadVideo(fileId: String): ByteArray = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(fileId, Charsets.UTF_8.name())
+        client.newCall(request("/api/v1/videos/download?fileId=$encoded")).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Video download failed (${response.code}).")
+            response.body?.bytes() ?: throw IOException("Downloaded video was empty.")
+        }
     }
 }
