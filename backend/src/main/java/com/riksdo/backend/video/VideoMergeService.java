@@ -57,6 +57,7 @@ public class VideoMergeService {
 
             Path listFile = workDir.resolve("clips.txt");
             Path outputFile = workDir.resolve("riksdo-final.mp4");
+            Path logFile = workDir.resolve("ffmpeg.log");
             Files.writeString(listFile, concat, StandardCharsets.UTF_8);
 
             Process process = new ProcessBuilder(
@@ -65,9 +66,9 @@ public class VideoMergeService {
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
                 outputFile.getFileName().toString()
-            ).directory(workDir.toFile()).redirectErrorStream(true).start();
+            ).directory(workDir.toFile()).redirectErrorStream(true)
+                .redirectOutput(logFile.toFile()).start();
 
-            byte[] log = process.getInputStream().readAllBytes();
             boolean finished = process.waitFor(Duration.ofMinutes(8).toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
                 process.destroyForcibly();
@@ -75,7 +76,8 @@ public class VideoMergeService {
                     "Video assembly took too long. Try fewer or shorter clips.");
             }
             if (process.exitValue() != 0 || !Files.exists(outputFile) || Files.size(outputFile) == 0) {
-                String detail = new String(log, StandardCharsets.UTF_8);
+                String detail = Files.exists(logFile)
+                    ? Files.readString(logFile, StandardCharsets.UTF_8) : "No FFmpeg details available.";
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "FFmpeg could not assemble the scene clips. " + detail);
             }
