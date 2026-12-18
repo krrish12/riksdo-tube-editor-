@@ -148,7 +148,7 @@ private fun RiksdoApp() {
                         }
                         Text("Aspect ratio", color = Color.LightGray)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("9:16", "16:9", "1:1").forEach { item ->
+                            listOf("9:16", "16:9").forEach { item ->
                                 FilterChip(selected = format == item, onClick = { format = item }, label = { Text(item) })
                             }
                         }
@@ -247,7 +247,7 @@ private fun RiksdoApp() {
                                         try {
                                             val result = GeminiApi().checkVideo(videoOperation)
                                             videoStatus = result.optString("message", result.optString("status"))
-                                            videoFileId = result.optString("fileId")
+                                            videoFileId = if (result.optBoolean("downloadReady")) videoOperation else ""
                                             if (result.optString("status") == "FAILED") {
                                                 videoStatus = result.optString("error", "Video generation failed.")
                                             }
