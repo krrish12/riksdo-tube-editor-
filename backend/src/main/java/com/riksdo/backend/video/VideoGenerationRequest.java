@@ -7,5 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 public record VideoGenerationRequest(
     @NotBlank String prompt,
     String aspectRatio,
-    @Min(4) @Max(8) Integer durationSeconds
+    @Min(5) @Max(15) Integer durationSeconds,
+    String imageBase64,
+    String imageMimeType
 ) {}
