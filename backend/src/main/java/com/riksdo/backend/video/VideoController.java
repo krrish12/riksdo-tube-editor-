@@ -25,8 +25,8 @@ public class VideoController {
     }
 
     @GetMapping(value = "/download", produces = "video/mp4")
-    public ResponseEntity<byte[]> download(@RequestParam String fileId) {
-        byte[] video = videoService.download(fileId);
+    public ResponseEntity<byte[]> download(@RequestParam String interactionId) {
+        byte[] video = videoService.download(interactionId);
         return ResponseEntity.ok()
             .contentType(MediaType.valueOf("video/mp4"))
             .header(HttpHeaders.CONTENT_DISPOSITION,
