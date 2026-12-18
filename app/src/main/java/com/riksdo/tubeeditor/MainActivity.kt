@@ -3,11 +3,10 @@ package com.riksdo.tubeeditor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Movie
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF1B1D26)
@@ -42,21 +42,17 @@ private fun RiksdoApp() {
     var format by remember { mutableStateOf("9:16") }
     var mode by remember { mutableStateOf("Text to video") }
     var status by remember { mutableStateOf("Describe your video idea to get started.") }
+    var storyboard by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent,
-            background = Ink,
-            surface = Panel,
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
-    ) {
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Accent, background = Ink, surface = Panel,
+        onBackground = Color.White, onSurface = Color.White
+    )) {
         Scaffold(containerColor = Ink) { padding ->
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+                modifier = Modifier.fillMaxSize().padding(padding)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -87,21 +83,15 @@ private fun RiksdoApp() {
                             Text("Your video idea", fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedTextField(
-                            value = idea,
-                            onValueChange = { idea = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 4,
-                            placeholder = { Text("Example: A cinematic Telugu story about a young inventor who changes their village…") },
+                            value = idea, onValueChange = { idea = it },
+                            modifier = Modifier.fillMaxWidth(), minLines = 4,
+                            placeholder = { Text("Describe your video idea, story or topic…") },
                             shape = RoundedCornerShape(14.dp)
                         )
                         Text("Creation mode", color = Color.LightGray)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Text to video", "Image to video").forEach { item ->
-                                FilterChip(
-                                    selected = mode == item,
-                                    onClick = { mode = item },
-                                    label = { Text(item) }
-                                )
+                                FilterChip(selected = mode == item, onClick = { mode = item }, label = { Text(item) })
                             }
                         }
                     }
@@ -120,8 +110,7 @@ private fun RiksdoApp() {
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             listOf("Telugu", "Hindi", "English").forEachIndexed { index, item ->
                                 SegmentedButton(
-                                    selected = language == item,
-                                    onClick = { language = item },
+                                    selected = language == item, onClick = { language = item },
                                     shape = SegmentedButtonDefaults.itemShape(index, 3)
                                 ) { Text(item) }
                             }
@@ -136,16 +125,36 @@ private fun RiksdoApp() {
                 }
 
                 Button(
+                    enabled = !loading,
                     onClick = {
-                        status = if (idea.isBlank()) "Please enter a video idea first."
-                        else "Ready to connect: Gemini script and storyboard generation will run through your secure backend."
+                        if (idea.isBlank()) {
+                            status = "Please enter a video idea first."
+                        } else {
+                            loading = true
+                            storyboard = ""
+                            status = "Asking Gemini to create your script and storyboard…"
+                            scope.launch {
+                                try {
+                                    val result = GeminiApi().createStoryboard(
+                                        idea.trim(), language, duration.toInt(), format, mode
+                                    )
+                                    storyboard = result.json
+                                    status = "Storyboard generated by ${result.model}."
+                                } catch (error: Exception) {
+                                    status = error.message ?: "Could not connect to the AI backend."
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Default.AutoAwesome, null)
+                    if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.AutoAwesome, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Generate with Gemini", fontWeight = FontWeight.Bold)
+                    Text(if (loading) "Generating…" else "Generate script with Gemini", fontWeight = FontWeight.Bold)
                 }
 
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
@@ -157,10 +166,15 @@ private fun RiksdoApp() {
                         Text(status, color = Accent, fontSize = 13.sp)
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
+                if (storyboard.isNotBlank()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Your Gemini storyboard", fontWeight = FontWeight.Bold)
+                            Text(storyboard, color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     NavigationItem(Icons.Default.Movie, "Create", true)
                     NavigationItem(Icons.Default.MusicNote, "Audio", false)
                     NavigationItem(Icons.Default.Tune, "Projects", false)
