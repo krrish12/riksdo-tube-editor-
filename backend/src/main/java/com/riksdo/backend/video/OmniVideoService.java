@@ -1,10 +1,9 @@
 package com.riksdo.backend.video;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -13,7 +12,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class OmniVideoService {
-    private static final Pattern FILE_ID = Pattern.compile("/files/([A-Za-z0-9-]+)");
     private final RestClient client;
     private final String apiKey;
     private final String model;
@@ -31,14 +29,14 @@ public class OmniVideoService {
     public Map<String, Object> start(VideoGenerationRequest request) {
         requireApiKey();
         int duration = request.durationSeconds() == null ? 8 : request.durationSeconds();
-        if (duration < 5 || duration > 15) {
+        if (duration < 3 || duration > 15) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "Gemini Omni video clips must be between 5 and 15 seconds.");
+                "Gemini Omni video clips must be between 3 and 15 seconds.");
         }
         String ratio = request.aspectRatio() == null ? "9:16" : request.aspectRatio();
         if (!List.of("9:16", "16:9").contains(ratio)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "Video aspect ratio must be 9:16 or 16:9.");
+                "Gemini Omni supports 9:16 or 16:9 video aspect ratios.");
         }
 
         List<Map<String, Object>> inputs = new ArrayList<>();
@@ -66,8 +64,7 @@ public class OmniVideoService {
                 "type", "video",
                 "duration", duration + "s",
                 "resolution", "720p",
-                "aspect_ratio", ratio,
-                "delivery", "uri"
+                "aspect_ratio", ratio
             )
         );
 
@@ -94,6 +91,46 @@ public class OmniVideoService {
     }
 
     public Map<String, Object> status(String interactionId) {
+        Map response = getInteraction(interactionId);
+        String state = String.valueOf(response.getOrDefault("status", "in_progress"));
+        if ("failed".equalsIgnoreCase(state) || "cancelled".equalsIgnoreCase(state)) {
+            Object errors = response.get("errors");
+            return Map.of("status", "FAILED", "error",
+                errors == null ? "Gemini video generation failed." : errors);
+        }
+        if ("completed".equalsIgnoreCase(state)) {
+            if (findVideoData(response) == null) {
+                return Map.of("status", "FAILED", "error",
+                    "Gemini completed the interaction but did not return an MP4 video.");
+            }
+            return Map.of("status", "SUCCEEDED", "downloadReady", true,
+                "message", "Your video is ready to download.");
+        }
+        return Map.of("status", "PROCESSING", "interactionId", interactionId,
+            "message", "Gemini is rendering your video.");
+    }
+
+    public byte[] download(String interactionId) {
+        Map response = getInteraction(interactionId);
+        String state = String.valueOf(response.getOrDefault("status", ""));
+        if (!"completed".equalsIgnoreCase(state)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Video generation is not complete yet. Check status and try again.");
+        }
+        String encoded = findVideoData(response);
+        if (encoded == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Gemini completed the interaction without returning video data.");
+        }
+        try {
+            return Base64.getDecoder().decode(encoded);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Gemini returned invalid MP4 data.");
+        }
+    }
+
+    private Map getInteraction(String interactionId) {
         requireApiKey();
         if (interactionId == null || !interactionId.matches("[A-Za-z0-9_-]{5,300}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid interaction ID.");
@@ -103,30 +140,7 @@ public class OmniVideoService {
                 .header("x-goog-api-key", apiKey)
                 .retrieve().body(Map.class);
             if (response == null) throw new IllegalStateException("Empty Gemini interaction response.");
-
-            String state = String.valueOf(response.getOrDefault("status", "in_progress"));
-            if ("failed".equalsIgnoreCase(state) || "cancelled".equalsIgnoreCase(state)) {
-                Object errors = response.get("errors");
-                return Map.of("status", "FAILED", "error",
-                    errors == null ? "Gemini video generation failed." : errors);
-            }
-            String fileId = findVideoFileId(response);
-            if (fileId != null) {
-                Map file = client.get().uri("/files/" + fileId)
-                    .header("x-goog-api-key", apiKey)
-                    .retrieve().body(Map.class);
-                String fileState = file == null ? "" : String.valueOf(file.get("state"));
-                if ("ACTIVE".equalsIgnoreCase(fileState)) {
-                    return Map.of("status", "SUCCEEDED", "fileId", fileId,
-                        "videoDownloadPath", "/api/v1/videos/download?fileId=" + fileId);
-                }
-                if ("FAILED".equalsIgnoreCase(fileState)) {
-                    return Map.of("status", "FAILED", "error", "Gemini video file processing failed.");
-                }
-                return Map.of("status", "PROCESSING", "interactionId", interactionId,
-                    "message", "Video render finished; the MP4 file is still being prepared.");
-            }
-            return Map.of("status", state.toUpperCase(), "interactionId", interactionId);
+            return response;
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -135,40 +149,16 @@ public class OmniVideoService {
         }
     }
 
-    public byte[] download(String fileId) {
-        requireApiKey();
-        if (fileId == null || !fileId.matches("[A-Za-z0-9-]{5,80}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid video file ID.");
-        }
-        try {
-            byte[] bytes = client.get().uri("/files/" + fileId + ":download?alt=media")
-                .header("x-goog-api-key", apiKey)
-                .retrieve().body(byte[].class);
-            if (bytes == null || bytes.length == 0) {
-                throw new IllegalStateException("Gemini returned an empty video file.");
-            }
-            return bytes;
-        } catch (ResponseStatusException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "Could not download generated video: " + ex.getMessage());
-        }
-    }
-
-    private String findVideoFileId(Object node) {
+    private String findVideoData(Object node) {
         if (node instanceof Map<?, ?> map) {
-            if ("video".equals(map.get("type")) && map.get("uri") instanceof String uri) {
-                Matcher matcher = FILE_ID.matcher(uri);
-                if (matcher.find()) return matcher.group(1);
-            }
+            if ("video".equals(map.get("type")) && map.get("data") instanceof String data) return data;
             for (Object value : map.values()) {
-                String found = findVideoFileId(value);
+                String found = findVideoData(value);
                 if (found != null) return found;
             }
         } else if (node instanceof Iterable<?> items) {
             for (Object item : items) {
-                String found = findVideoFileId(item);
+                String found = findVideoData(item);
                 if (found != null) return found;
             }
         }
