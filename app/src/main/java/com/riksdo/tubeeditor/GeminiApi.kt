@@ -94,6 +94,7 @@ class GeminiApi {
 
     suspend fun generateFullProject(
         storyboardJson: String,
+        language: String,
         aspectRatio: String,
         fallbackClipDuration: Int,
         imageBase64: String?,
@@ -127,6 +128,7 @@ class GeminiApi {
                 val transition = scene.optString("transition")
                 val scenePrompt = buildString {
                     append(visual)
+                    append(". Use ").append(language).append(" for spoken narration and visible text.")
                     if (camera.isNotBlank()) append(". Camera direction: ").append(camera)
                     if (narration.isNotBlank()) append(". Spoken narration in the requested project language: ").append(narration)
                     if (screenText.isNotBlank()) append(". On-screen text: ").append(screenText)
@@ -150,17 +152,15 @@ class GeminiApi {
 
                 var ready = false
                 var failure: String? = null
-                repeat(60) {
+                var attempts = 0
+                while (!ready && failure == null && attempts < 60) {
                     delay(8_000)
+                    attempts++
                     val state = checkVideo(interactionId)
                     when (state.optString("status")) {
-                        "SUCCEEDED" -> { ready = true; return@repeat }
-                        "FAILED" -> {
-                            failure = state.optString("error", "Scene ${index + 1} generation failed.")
-                            return@repeat
-                        }
+                        "SUCCEEDED" -> ready = true
+                        "FAILED" -> failure = state.optString("error", "Scene ${index + 1} generation failed.")
                     }
-                    if (ready || failure != null) return@repeat
                 }
                 if (failure != null) throw IOException(failure)
                 if (!ready) throw IOException("Scene ${index + 1} is still processing. Try checking again later.")
