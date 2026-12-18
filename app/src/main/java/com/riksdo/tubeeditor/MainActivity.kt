@@ -44,6 +44,9 @@ private fun RiksdoApp() {
     var status by remember { mutableStateOf("Describe your video idea to get started.") }
     var storyboard by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var videoOperation by remember { mutableStateOf("") }
+    var videoStatus by remember { mutableStateOf("") }
+    var videoLoading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -155,6 +158,53 @@ private fun RiksdoApp() {
                     else Icon(Icons.Default.AutoAwesome, null)
                     Spacer(Modifier.width(8.dp))
                     Text(if (loading) "Generating…" else "Generate script with Gemini", fontWeight = FontWeight.Bold)
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Generate a video clip with Veo", fontWeight = FontWeight.SemiBold)
+                        Text("Starts a real Google Veo render. Current integration creates one short 8-second clip.", color = Color.LightGray, fontSize = 12.sp)
+                        Button(
+                            enabled = !videoLoading && idea.isNotBlank(),
+                            onClick = {
+                                videoLoading = true
+                                videoStatus = "Submitting prompt to Veo…"
+                                scope.launch {
+                                    try {
+                                        val result = GeminiApi().generateVideo(idea.trim(), format, 8)
+                                        videoOperation = result.optString("operationName")
+                                        videoStatus = "Veo job started. Use Check status while it renders."
+                                    } catch (error: Exception) {
+                                        videoStatus = error.message ?: "Veo request failed."
+                                    } finally { videoLoading = false }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Movie, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (videoLoading) "Starting Veo…" else "Generate 8-second video")
+                        }
+                        if (videoOperation.isNotBlank()) {
+                            OutlinedButton(
+                                enabled = !videoLoading,
+                                onClick = {
+                                    videoLoading = true
+                                    scope.launch {
+                                        try {
+                                            val result = GeminiApi().checkVideo(videoOperation)
+                                            videoStatus = result.toString(2)
+                                        } catch (error: Exception) {
+                                            videoStatus = error.message ?: "Could not check Veo status."
+                                        } finally { videoLoading = false }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Check generation status") }
+                        }
+                        if (videoStatus.isNotBlank()) Text(videoStatus, color = Accent, fontSize = 12.sp)
+                    }
                 }
 
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
