@@ -5,6 +5,10 @@ spring:
     name: riksdo-ai-backend
   jackson:
     default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 260MB
 riksdo:
   gemini:
     api-key: ${GEMINI_API_KEY:}
