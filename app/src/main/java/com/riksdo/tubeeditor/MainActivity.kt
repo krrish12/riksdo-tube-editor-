@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.io.FileInputStream
 
 private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF1B1D26)
@@ -51,6 +52,7 @@ private fun RiksdoApp() {
     var loading by remember { mutableStateOf(false) }
     var videoOperation by remember { mutableStateOf("") }
     var videoFileId by remember { mutableStateOf("") }
+    var mergedVideoFile by remember { mutableStateOf<java.io.File?>(null) }
     var videoStatus by remember { mutableStateOf("") }
     var videoLoading by remember { mutableStateOf(false) }
     var clipDuration by remember { mutableFloatStateOf(8f) }
@@ -61,14 +63,21 @@ private fun RiksdoApp() {
         selectedImage = uri
     }
     val saveVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
-        if (uri != null && videoFileId.isNotBlank()) {
+        if (uri != null && (videoFileId.isNotBlank() || mergedVideoFile != null)) {
             videoLoading = true
             videoStatus = "Downloading your MP4…"
             scope.launch {
                 try {
-                    val bytes = GeminiApi().downloadVideo(videoFileId)
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    val destination = context.contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Could not open the selected save location.")
+                    destination.use { output ->
+                        val assembled = mergedVideoFile
+                        if (assembled != null && assembled.exists()) {
+                            FileInputStream(assembled).use { it.copyTo(output) }
+                        } else {
+                            output.write(GeminiApi().downloadVideo(videoFileId))
+                        }
+                    }
                     videoStatus = "MP4 saved successfully."
                 } catch (error: Exception) {
                     videoStatus = error.message ?: "Video download failed."
@@ -209,6 +218,7 @@ private fun RiksdoApp() {
                             onClick = {
                                 videoLoading = true
                                 videoFileId = ""
+                                mergedVideoFile = null
                                 videoStatus = "Submitting prompt to Gemini Omni…"
                                 scope.launch {
                                     try {
@@ -246,6 +256,53 @@ private fun RiksdoApp() {
                             Spacer(Modifier.width(8.dp))
                             Text(if (videoLoading) "Starting video…" else "Generate video with Gemini")
                         }
+                        if (storyboard.isNotBlank()) {
+                            Text(
+                                "Full project rendering sends one Gemini video request per storyboard scene. Provider usage charges may apply.",
+                                color = Color.LightGray, fontSize = 11.sp
+                            )
+                            Button(
+                                enabled = !videoLoading,
+                                onClick = {
+                                    videoLoading = true
+                                    videoOperation = ""
+                                    videoFileId = ""
+                                    mergedVideoFile = null
+                                    videoStatus = "Preparing your scene-by-scene render…"
+                                    scope.launch {
+                                        try {
+                                            var imageB64: String? = null
+                                            var mimeType: String? = null
+                                            if (mode == "Image to video" && selectedImage != null) {
+                                                val bytes = context.contentResolver.openInputStream(selectedImage!!)?.use { it.readBytes() }
+                                                    ?: throw IllegalStateException("Could not read the selected image.")
+                                                if (bytes.size > 8 * 1024 * 1024) {
+                                                    throw IllegalArgumentException("Choose an image under 8 MB.")
+                                                }
+                                                imageB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                                mimeType = context.contentResolver.getType(selectedImage!!) ?: "image/jpeg"
+                                            }
+                                            val finalFile = GeminiApi().generateFullProject(
+                                                storyboard, language, format, clipDuration.toInt(),
+                                                imageB64, mimeType, context.cacheDir
+                                            ) { progress -> videoStatus = progress }
+                                            mergedVideoFile = finalFile
+                                            videoStatus = "Your assembled project is ready. Save the MP4 to your device."
+                                        } catch (error: Exception) {
+                                            videoStatus = error.message ?: "Full project generation failed."
+                                        } finally {
+                                            videoLoading = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Default.Movie, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (videoLoading) "Rendering full project…" else "Generate full storyboard video")
+                            }
+                        }
                         if (videoOperation.isNotBlank()) {
                             OutlinedButton(
                                 enabled = !videoLoading,
@@ -256,6 +313,7 @@ private fun RiksdoApp() {
                                             val result = GeminiApi().checkVideo(videoOperation)
                                             videoStatus = result.optString("message", result.optString("status"))
                                             videoFileId = if (result.optBoolean("downloadReady")) videoOperation else ""
+                                            mergedVideoFile = null
                                             if (result.optString("status") == "FAILED") {
                                                 videoStatus = result.optString("error", "Video generation failed.")
                                             }
@@ -267,12 +325,12 @@ private fun RiksdoApp() {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Check generation status") }
                         }
-                        if (videoFileId.isNotBlank()) {
+                        if (videoFileId.isNotBlank() || mergedVideoFile != null) {
                             Button(
                                 enabled = !videoLoading,
                                 onClick = { saveVideoPicker.launch("riksdo-video.mp4") },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Download MP4") }
+                            ) { Text("Save MP4") }
                         }
                         if (videoStatus.isNotBlank()) Text(videoStatus, color = Accent, fontSize = 12.sp)
                     }
