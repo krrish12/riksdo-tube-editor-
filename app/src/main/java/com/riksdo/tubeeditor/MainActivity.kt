@@ -190,7 +190,7 @@ private fun RiksdoApp() {
 
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Generate a video clip with Veo", fontWeight = FontWeight.SemiBold)
+                        Text("Generate a video clip with Gemini Omni", fontWeight = FontWeight.SemiBold)
                         Text("Gemini Omni creates short clips (5–15 seconds). Your longer duration setting is used for the storyboard plan.", color = Color.LightGray, fontSize = 12.sp)
                         if (mode == "Image to video") {
                             OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
