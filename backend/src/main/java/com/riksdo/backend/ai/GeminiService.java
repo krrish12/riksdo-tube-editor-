@@ -2,7 +2,6 @@ package com.riksdo.backend.ai;
 
 import java.util.List;
 import java.util.Map;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,7 +27,8 @@ public class GeminiService {
     @SuppressWarnings("unchecked")
     public Map<String, Object> createStoryboard(StoryboardRequest request) {
         if (apiKey == null || apiKey.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Gemini is not configured. Set GEMINI_API_KEY on the backend.");
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Gemini is not configured. Set GEMINI_API_KEY on the backend.");
         }
 
         String instruction = """
@@ -40,17 +40,12 @@ public class GeminiService {
             Write narration naturally in the requested language. Keep visual prompts detailed
             and suitable for a general audience. Do not claim that video has already been rendered.
             """;
-        String prompt = instruction + "
-
-Idea: " + request.prompt()
-            + "
-Language: " + request.language()
-            + "
-Total duration seconds: " + request.durationSeconds()
-            + "
-Aspect ratio: " + (request.aspectRatio() == null ? "9:16" : request.aspectRatio())
-            + "
-Input mode: " + (request.inputMode() == null ? "text" : request.inputMode());
+        String prompt = instruction
+            + "\n\nIdea: " + request.prompt()
+            + "\nLanguage: " + request.language()
+            + "\nTotal duration seconds: " + request.durationSeconds()
+            + "\nAspect ratio: " + (request.aspectRatio() == null ? "9:16" : request.aspectRatio())
+            + "\nInput mode: " + (request.inputMode() == null ? "text" : request.inputMode());
 
         Map<String, Object> body = Map.of(
             "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
@@ -59,7 +54,8 @@ Input mode: " + (request.inputMode() == null ? "text" : request.inputMode());
 
         try {
             Map response = client.post()
-                .uri("/models/" + model + ":generateContent?key=" + apiKey)
+                .uri("/models/" + model + ":generateContent")
+                .header("x-goog-api-key", apiKey)
                 .body(body)
                 .retrieve()
                 .body(Map.class);
@@ -73,7 +69,8 @@ Input mode: " + (request.inputMode() == null ? "text" : request.inputMode());
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Gemini storyboard generation failed: " + ex.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Gemini storyboard generation failed: " + ex.getMessage());
         }
     }
 }
