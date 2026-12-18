@@ -122,7 +122,7 @@ private fun RiksdoApp() {
                         Text("Creation mode", color = Color.LightGray)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Text to video", "Image to video").forEach { item ->
-                                FilterChip(selected = mode == item, onClick = { mode = item }, label = { Text(item) })
+                                FilterChip(selected = mode == item, onClick = { mode = item; if (item == "Text to video") selectedImage = null }, label = { Text(item) })
                             }
                         }
                     }
@@ -221,8 +221,16 @@ private fun RiksdoApp() {
                                             imageB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                                             mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
                                         }
+                                        val creativePrompt = buildString {
+                                            append(idea.trim())
+                                            append(". Create a cinematic video in $language with expressive natural narration, synchronized sound effects, and suitable background music. Use a professional, warm voice rather than robotic text reading.")
+                                            if (storyboard.isNotBlank()) {
+                                                append("\nStoryboard guidance: ")
+                                                append(storyboard.take(6000))
+                                            }
+                                        }
                                         val result = GeminiApi().generateVideo(
-                                            idea.trim(), format, clipDuration.toInt(), imageB64, mimeType
+                                            creativePrompt, format, clipDuration.toInt(), imageB64, mimeType
                                         )
                                         videoOperation = result.optString("interactionId")
                                         videoStatus = "Gemini video job started. Check status while it renders."
