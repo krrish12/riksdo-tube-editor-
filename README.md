@@ -25,7 +25,7 @@ The old Gemini Developer API Veo preview integration has been removed because th
 - `POST /api/v1/ai/storyboard`
 - `POST /api/v1/videos/generate` with `prompt`, optional `imageBase64` / `imageMimeType`, `aspectRatio` and `durationSeconds` (5–15).
 - `GET /api/v1/videos/operations?name=<interactionId>`
-- `GET /api/v1/videos/download?fileId=<fileId>` returns the MP4 via a backend proxy.
+- `GET /api/v1/videos/download?interactionId=<interactionId>` returns the MP4 via a backend proxy.
 
 ## Build
 Open in Android Studio with JDK 17 and Android SDK 35. CI runs the Android debug APK build and backend Maven tests.
