@@ -75,9 +75,9 @@ class GeminiApi {
         executeJson(request("/api/v1/videos/operations?name=$encoded"))
     }
 
-    suspend fun downloadVideo(fileId: String): ByteArray = withContext(Dispatchers.IO) {
-        val encoded = java.net.URLEncoder.encode(fileId, Charsets.UTF_8.name())
-        client.newCall(request("/api/v1/videos/download?fileId=$encoded")).execute().use { response ->
+    suspend fun downloadVideo(interactionId: String): ByteArray = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(interactionId, Charsets.UTF_8.name())
+        client.newCall(request("/api/v1/videos/download?interactionId=$encoded")).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Video download failed (${response.code}).")
             response.body?.bytes() ?: throw IOException("Downloaded video was empty.")
         }
