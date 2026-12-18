@@ -1,8 +1,12 @@
 package com.riksdo.tubeeditor
 
 import android.os.Bundle
+import android.net.Uri
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -45,9 +50,32 @@ private fun RiksdoApp() {
     var storyboard by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var videoOperation by remember { mutableStateOf("") }
+    var videoFileId by remember { mutableStateOf("") }
     var videoStatus by remember { mutableStateOf("") }
     var videoLoading by remember { mutableStateOf(false) }
+    var clipDuration by remember { mutableFloatStateOf(8f) }
+    var selectedImage by remember { mutableStateOf<Uri?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        selectedImage = uri
+    }
+    val saveVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+        if (uri != null && videoFileId.isNotBlank()) {
+            videoLoading = true
+            videoStatus = "Downloading your MP4…"
+            scope.launch {
+                try {
+                    val bytes = GeminiApi().downloadVideo(videoFileId)
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Could not open the selected save location.")
+                    videoStatus = "MP4 saved successfully."
+                } catch (error: Exception) {
+                    videoStatus = error.message ?: "Video download failed."
+                } finally { videoLoading = false }
+            }
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, background = Ink, surface = Panel,
@@ -163,19 +191,43 @@ private fun RiksdoApp() {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Generate a video clip with Veo", fontWeight = FontWeight.SemiBold)
-                        Text("Starts a real Google Veo render. Current integration creates one short 8-second clip.", color = Color.LightGray, fontSize = 12.sp)
+                        Text("Gemini Omni creates short clips (5–15 seconds). Your longer duration setting is used for the storyboard plan.", color = Color.LightGray, fontSize = 12.sp)
+                        if (mode == "Image to video") {
+                            OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (selectedImage == null) "Choose starting image" else "Change starting image")
+                            }
+                            selectedImage?.let { Text("Starting image selected", color = Accent, fontSize = 12.sp) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Clip duration", color = Color.LightGray)
+                            Spacer(Modifier.weight(1f))
+                            Text("${clipDuration.toInt()} sec", color = Accent, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(value = clipDuration, onValueChange = { clipDuration = it }, valueRange = 5f..15f)
                         Button(
-                            enabled = !videoLoading && idea.isNotBlank(),
+                            enabled = !videoLoading && idea.isNotBlank() && (mode != "Image to video" || selectedImage != null),
                             onClick = {
                                 videoLoading = true
-                                videoStatus = "Submitting prompt to Veo…"
+                                videoFileId = ""
+                                videoStatus = "Submitting prompt to Gemini Omni…"
                                 scope.launch {
                                     try {
-                                        val result = GeminiApi().generateVideo(idea.trim(), format, 8)
-                                        videoOperation = result.optString("operationName")
-                                        videoStatus = "Veo job started. Use Check status while it renders."
+                                        var imageB64: String? = null
+                                        var mimeType: String? = null
+                                        selectedImage?.let { uri ->
+                                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                                ?: throw IllegalStateException("Could not read the selected image.")
+                                            if (bytes.size > 8 * 1024 * 1024) throw IllegalArgumentException("Choose an image under 8 MB.")
+                                            imageB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                            mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                                        }
+                                        val result = GeminiApi().generateVideo(
+                                            idea.trim(), format, clipDuration.toInt(), imageB64, mimeType
+                                        )
+                                        videoOperation = result.optString("interactionId")
+                                        videoStatus = "Gemini video job started. Check status while it renders."
                                     } catch (error: Exception) {
-                                        videoStatus = error.message ?: "Veo request failed."
+                                        videoStatus = error.message ?: "Gemini video request failed."
                                     } finally { videoLoading = false }
                                 }
                             },
@@ -184,7 +236,7 @@ private fun RiksdoApp() {
                             if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             else Icon(Icons.Default.Movie, null)
                             Spacer(Modifier.width(8.dp))
-                            Text(if (videoLoading) "Starting Veo…" else "Generate 8-second video")
+                            Text(if (videoLoading) "Starting video…" else "Generate video with Gemini")
                         }
                         if (videoOperation.isNotBlank()) {
                             OutlinedButton(
@@ -194,14 +246,25 @@ private fun RiksdoApp() {
                                     scope.launch {
                                         try {
                                             val result = GeminiApi().checkVideo(videoOperation)
-                                            videoStatus = result.toString(2)
+                                            videoStatus = result.optString("message", result.optString("status"))
+                                            videoFileId = result.optString("fileId")
+                                            if (result.optString("status") == "FAILED") {
+                                                videoStatus = result.optString("error", "Video generation failed.")
+                                            }
                                         } catch (error: Exception) {
-                                            videoStatus = error.message ?: "Could not check Veo status."
+                                            videoStatus = error.message ?: "Could not check video status."
                                         } finally { videoLoading = false }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Check generation status") }
+                        }
+                        if (videoFileId.isNotBlank()) {
+                            Button(
+                                enabled = !videoLoading,
+                                onClick = { saveVideoPicker.launch("riksdo-video.mp4") },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Download MP4") }
                         }
                         if (videoStatus.isNotBlank()) Text(videoStatus, color = Accent, fontSize = 12.sp)
                     }
