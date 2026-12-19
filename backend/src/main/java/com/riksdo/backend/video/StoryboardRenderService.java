@@ -128,15 +128,37 @@ public class StoryboardRenderService {
     }
 
     private byte[] generateImageRateLimited(String prompt, String ratio, Job job, int sceneNumber) throws Exception {
-        synchronized (providerRateLock) {
-            long wait = FREE_API_INTERVAL_MS - (System.currentTimeMillis() - lastProviderRequestAt);
-            if (lastProviderRequestAt > 0 && wait > 0) {
-                job.update("Waiting for the free image service rate limit before scene " + sceneNumber + "…");
-                Thread.sleep(wait);
+        // Requests stay sequential. Do not guess a provider-wide delay; retry only when
+        // the provider explicitly signals throttling or a temporary server failure.
+        int maxAttempts = 4;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                job.update("Generating AI image " + sceneNumber + " of " + job.total
+                    + (attempt > 1 ? " (retry " + attempt + ")" : "") + "…");
+                return generateImage(prompt, ratio);
+            } catch (ProviderHttpException ex) {
+                if (attempt == maxAttempts || (ex.statusCode != 429 && ex.statusCode < 500)) {
+                    throw ex;
+                }
+                long delayMs = ex.retryAfterSeconds > 0
+                    ? Math.min(ex.retryAfterSeconds * 1000L, 120_000L)
+                    : Math.min(5_000L * (1L << (attempt - 1)), 60_000L);
+                job.update("Image service is busy. Retrying scene " + sceneNumber
+                    + " in " + (delayMs / 1000) + " seconds…");
+                Thread.sleep(delayMs);
             }
-            byte[] image = generateImage(prompt, ratio);
-            lastProviderRequestAt = System.currentTimeMillis();
-            return image;
+        }
+        throw new IOException("Image generation failed after retries.");
+    }
+
+    private static final class ProviderHttpException extends IOException {
+        final int statusCode;
+        final long retryAfterSeconds;
+        ProviderHttpException(int statusCode, long retryAfterSeconds) {
+            super("Free image provider returned HTTP " + statusCode
+                + ". The service may be busy; please retry later.");
+            this.statusCode = statusCode;
+            this.retryAfterSeconds = retryAfterSeconds;
         }
     }
 
@@ -150,9 +172,16 @@ public class StoryboardRenderService {
             .header("Accept", "image/jpeg,image/png").GET().build();
         HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
         String type = response.headers().firstValue("content-type").orElse("");
-        if (response.statusCode() != 200 || !type.startsWith("image/") || response.body().length < 1000) {
-            throw new IOException("Free image provider failed (HTTP " + response.statusCode()
-                + "). Wait and retry, or check the provider's availability.");
+        if (response.statusCode() != 200) {
+            long retryAfter = response.headers().firstValue("retry-after")
+                .map(value -> {
+                    try { return Long.parseLong(value.trim()); }
+                    catch (NumberFormatException ignored) { return 0L; }
+                }).orElse(0L);
+            throw new ProviderHttpException(response.statusCode(), retryAfter);
+        }
+        if (!type.startsWith("image/") || response.body().length < 1000) {
+            throw new IOException("Free image provider returned an invalid image response.");
         }
         return response.body();
     }
