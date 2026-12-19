@@ -1,0 +1,5 @@
+diffusers>=0.32.2,<0.37
+transformers>=4.46,<5
+accelerate>=1.2,<2
+torch>=2.5
+Pillow>=11,<13
