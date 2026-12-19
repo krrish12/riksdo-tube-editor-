@@ -92,6 +92,37 @@ class GeminiApi {
         }
     }
 
+
+    suspend fun generateWithLocalWorker(
+        workerUrl: String, workerToken: String, storyboardJson: String,
+        aspectRatio: String, cacheDir: File
+    ): File = withContext(Dispatchers.IO) {
+        val base = workerUrl.trim().trimEnd('/')
+        if (!base.startsWith("http://") && !base.startsWith("https://")) {
+            throw IOException("Enter a valid worker URL beginning with http:// or https://.")
+        }
+        val storyboard = try { JSONObject(storyboardJson) }
+            catch (error: Exception) { throw IOException("Storyboard JSON is invalid.") }
+        val payload = JSONObject().put("storyboard", storyboard)
+            .put("aspectRatio", aspectRatio).put("fps", 24).put("device", "auto")
+        val builder = Request.Builder().url("$base/generate")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        if (workerToken.isNotBlank()) builder.header("Authorization", "Bearer $workerToken")
+        val workerClient = client.newBuilder().readTimeout(30, TimeUnit.MINUTES)
+            .writeTimeout(2, TimeUnit.MINUTES).callTimeout(35, TimeUnit.MINUTES).build()
+        workerClient.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = response.body?.string().orEmpty()
+                throw IOException(detail.ifBlank { "Local worker failed (${response.code})." })
+            }
+            val body = response.body ?: throw IOException("Local worker returned an empty response.")
+            val output = File(cacheDir, "riksdo-local-generated.mp4")
+            FileOutputStream(output).use { destination -> body.byteStream().use { it.copyTo(destination) } }
+            if (!output.exists() || output.length() == 0L) throw IOException("Worker returned an empty MP4.")
+            output
+        }
+    }
+
     suspend fun generateFullProject(
         storyboardJson: String,
         language: String,
