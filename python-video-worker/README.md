@@ -55,3 +55,48 @@ python generate_video.py --storyboard storyboard.json --aspect-ratio 16:9 \
 The generated PNGs are stored beside the MP4 in a `*-images` folder. Temporary
 scene clips are stored in a `*-clips` folder. The final MP4 is written to the
 requested output path.
+
+## Run as a local HTTP worker
+
+The optional FastAPI wrapper lets another device on the same trusted network
+submit a storyboard and receive the rendered MP4. It still runs inference on
+the computer where this worker is started; it does not move inference to
+Render or Google Cloud.
+
+Start it on the GPU-capable computer:
+
+```bash
+uvicorn worker_api:app --host 0.0.0.0 --port 8765
+```
+
+Check `http://127.0.0.1:8765/health` from that computer. The generation
+endpoint is `POST /generate` and accepts JSON with a `storyboard` object
+(the same object returned by the storyboard endpoint), plus optional
+`aspectRatio`, `fps`, `model`, and `device` fields. It returns an MP4
+file. Example request:
+
+```json
+{
+  "storyboard": {
+    "title": "Sample",
+    "scenes": [
+      {"durationSeconds": 5, "visualPrompt": "A sunrise over a calm lake"},
+      {"durationSeconds": 5, "visualPrompt": "A quiet forest path in morning light"}
+    ]
+  },
+  "aspectRatio": "9:16",
+  "device": "auto"
+}
+```
+
+For a shared network, set a long random token before starting the server:
+
+```bash
+export RIKSDO_WORKER_TOKEN="replace-with-a-long-random-secret"
+uvicorn worker_api:app --host 0.0.0.0 --port 8765
+```
+
+When configured, requests must include `Authorization: Bearer <token>`.
+Do not expose this local worker directly to the public internet. The Android
+app is not yet wired to this endpoint; it needs a worker URL and token setting
+before it can submit jobs from the phone.
