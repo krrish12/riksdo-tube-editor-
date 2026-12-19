@@ -25,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
 import kotlinx.coroutines.launch
 import java.io.FileInputStream
 
@@ -59,9 +58,6 @@ private fun RiksdoApp() {
     var videoLoading by remember { mutableStateOf(false) }
     var clipDuration by remember { mutableFloatStateOf(8f) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
-    val settings = remember(context) { context.getSharedPreferences("riksdo_worker", android.content.Context.MODE_PRIVATE) }
-    var workerUrl by remember { mutableStateOf(settings.getString("url", "") ?: "") }
-    var workerToken by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedImage = uri
@@ -203,29 +199,51 @@ private fun RiksdoApp() {
 
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Free local image-sequence renderer", fontWeight = FontWeight.SemiBold)
-                        Text("Connect a computer running the Riksdo Python worker. It generates one image per storyboard scene and sequences them into an MP4. Gemini video generation is not used.", color = Color.LightGray, fontSize = 12.sp)
-                        OutlinedTextField(value = workerUrl, onValueChange = { workerUrl = it; settings.edit { putString("url", it) } }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker URL") }, placeholder = { Text("http://192.168.1.10:8765") }, singleLine = true)
-                        OutlinedTextField(value = workerToken, onValueChange = { workerToken = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker access token (if configured)") }, singleLine = true)
-                        Text("Keep the worker private. Your phone and worker computer must be on a network that allows direct connections.", color = Color.LightGray, fontSize = 11.sp)
-                        Button(enabled = !videoLoading && storyboard.isNotBlank() && workerUrl.isNotBlank(), onClick = {
+                        Text("AI image-to-video generation", fontWeight = FontWeight.SemiBold)
+                        Text("Riksdo asks a hosted image model to create each storyboard scene, then assembles the images into an MP4. No local GPU or worker setup is needed.", color = Color.LightGray, fontSize = 12.sp)
+                        Text("Free image service is rate-limited: allow about 45 seconds between scene images. Larger projects can take a long time and depend on provider availability.", color = Color.LightGray, fontSize = 11.sp)
+                        Button(enabled = !videoLoading && storyboard.isNotBlank(), onClick = {
                             videoLoading = true
                             videoFileId = ""
                             videoOperation = ""
                             mergedVideoFile = null
-                            videoStatus = "Sending storyboard to your local image-generation worker…"
+                            videoStatus = "Starting AI image generation…"
                             scope.launch {
                                 try {
-                                    mergedVideoFile = GeminiApi().generateWithLocalWorker(workerUrl, workerToken, storyboard, format, context.cacheDir)
-                                    videoStatus = "Your MP4 is ready. Save it to your device."
+                                    val api = GeminiApi()
+                                    val started = api.startStoryboardRender(storyboard, format)
+                                    val jobId = started.optString("jobId")
+                                    if (jobId.isBlank()) throw IllegalStateException("Backend did not return a render job ID.")
+                                    videoOperation = jobId
+                                    var finished = false
+                                    var attempts = 0
+                                    while (!finished && attempts < 180) {
+                                        kotlinx.coroutines.delay(10_000)
+                                        attempts++
+                                        val state = api.checkStoryboardRender(jobId)
+                                        val completed = state.optInt("completedScenes")
+                                        val total = state.optInt("totalScenes")
+                                        videoStatus = state.optString("message").ifBlank {
+                                            "Generating scene images: $completed of $total…"
+                                        }
+                                        when (state.optString("status")) {
+                                            "SUCCEEDED" -> {
+                                                mergedVideoFile = api.downloadStoryboardRender(jobId, context.cacheDir)
+                                                videoStatus = "Your MP4 is ready. Save it to your device."
+                                                finished = true
+                                            }
+                                            "FAILED" -> throw IllegalStateException(state.optString("error").ifBlank { "AI image generation failed." })
+                                        }
+                                    }
+                                    if (!finished) throw IllegalStateException("Rendering is still running. Try again later.")
                                 } catch (error: Exception) {
-                                    videoStatus = error.message ?: "Local video generation failed."
+                                    videoStatus = error.message ?: "AI video generation failed."
                                 } finally { videoLoading = false }
                             }
                         }, modifier = Modifier.fillMaxWidth()) {
                             if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Movie, null)
                             Spacer(Modifier.width(8.dp))
-                            Text(if (videoLoading) "Generating scene images…" else "Generate free storyboard video")
+                            Text(if (videoLoading) "Generating AI images…" else "Generate AI video")
                         }
                         if (mergedVideoFile != null) {
                             Button(enabled = !videoLoading, onClick = { saveVideoPicker.launch("riksdo-video.mp4") }, modifier = Modifier.fillMaxWidth()) { Text("Save MP4") }
