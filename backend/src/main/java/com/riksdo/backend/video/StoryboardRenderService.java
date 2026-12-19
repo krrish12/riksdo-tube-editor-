@@ -187,6 +187,18 @@ public class StoryboardRenderService {
         return response.body();
     }
 
+    private void run(List<String> command, Duration timeout) throws Exception {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        boolean done = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        if (!done) {
+            process.destroyForcibly();
+            throw new IOException("Python OpenCV renderer timed out.");
+        }
+        if (process.exitValue() != 0) {
+            String detail = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            throw new IOException("OpenCV Python renderer failed: " + detail);
+        }
+    }
     private void deleteTree(Path root) {
         try (var paths = Files.walk(root)) {
             paths.sorted((a,b) -> b.compareTo(a)).forEach(p -> { try { Files.deleteIfExists(p); } catch (IOException ignored) {} });
