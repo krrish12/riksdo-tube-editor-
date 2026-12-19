@@ -59,7 +59,7 @@ private fun RiksdoApp() {
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     val settings = remember { context.getSharedPreferences("riksdo_worker", android.content.Context.MODE_PRIVATE) }
     var workerUrl by remember { mutableStateOf(settings.getString("url", "") ?: "") }
-    var workerToken by remember { mutableStateOf(settings.getString("token", "") ?: "") }
+    var workerToken by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -205,7 +205,7 @@ private fun RiksdoApp() {
                         Text("Free local image-sequence renderer", fontWeight = FontWeight.SemiBold)
                         Text("Connect a computer running the Riksdo Python worker. It generates one image per storyboard scene and sequences them into an MP4. Gemini video generation is not used.", color = Color.LightGray, fontSize = 12.sp)
                         OutlinedTextField(value = workerUrl, onValueChange = { workerUrl = it; settings.edit().putString("url", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker URL") }, placeholder = { Text("http://192.168.1.10:8765") }, singleLine = true)
-                        OutlinedTextField(value = workerToken, onValueChange = { workerToken = it; settings.edit().putString("token", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker access token (if configured)") }, singleLine = true)
+                        OutlinedTextField(value = workerToken, onValueChange = { workerToken = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker access token (if configured)") }, singleLine = true)
                         Text("Keep the worker private. Your phone and worker computer must be on a network that allows direct connections.", color = Color.LightGray, fontSize = 11.sp)
                         Button(enabled = !videoLoading && storyboard.isNotBlank() && workerUrl.isNotBlank(), onClick = {
                             videoLoading = true
