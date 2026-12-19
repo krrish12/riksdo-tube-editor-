@@ -28,6 +28,8 @@ public class StoryboardRenderService {
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(30)).followRedirects(HttpClient.Redirect.NORMAL).build();
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final Object providerRateLock = new Object();
+    private long lastProviderRequestAt;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
     public record JobView(String jobId, String status, int completedScenes, int totalScenes,
@@ -84,7 +86,6 @@ public class StoryboardRenderService {
             job.status = "RUNNING";
             root = Files.createTempDirectory("riksdo-ai-render-");
             List<Path> clips = new ArrayList<>();
-            long lastRequestAt = 0L;
             int index = 0;
             for (Object item : scenes) {
                 index++;
@@ -93,14 +94,8 @@ public class StoryboardRenderService {
                 String prompt = rawPrompt == null ? "" : String.valueOf(rawPrompt).trim();
                 if (prompt.isBlank()) throw new IOException("Scene " + index + " has no visual prompt.");
                 String fullPrompt = "Cinematic storyboard frame, coherent visual storytelling, high quality composition, no captions or watermarks. " + prompt;
-                long wait = FREE_API_INTERVAL_MS - (System.currentTimeMillis() - lastRequestAt);
-                if (lastRequestAt > 0 && wait > 0) {
-                    job.update("Waiting for the free image service rate limit before scene " + index + "…");
-                    Thread.sleep(wait);
-                }
                 job.update("Generating AI image " + index + " of " + scenes.size() + "…");
-                byte[] image = generateImage(fullPrompt, aspectRatio);
-                lastRequestAt = System.currentTimeMillis();
+                byte[] image = generateImageRateLimited(fullPrompt, aspectRatio, job, index);
                 Path imageFile = root.resolve(String.format("scene-%02d.jpg", index));
                 Files.write(imageFile, image);
                 int seconds = 8;
@@ -129,6 +124,19 @@ public class StoryboardRenderService {
             job.error = ex.getMessage() == null ? "Image generation failed." : ex.getMessage();
             job.update("Render failed.");
             if (root != null) deleteTree(root);
+        }
+    }
+
+    private byte[] generateImageRateLimited(String prompt, String ratio, Job job, int sceneNumber) throws Exception {
+        synchronized (providerRateLock) {
+            long wait = FREE_API_INTERVAL_MS - (System.currentTimeMillis() - lastProviderRequestAt);
+            if (lastProviderRequestAt > 0 && wait > 0) {
+                job.update("Waiting for the free image service rate limit before scene " + sceneNumber + "…");
+                Thread.sleep(wait);
+            }
+            byte[] image = generateImage(prompt, ratio);
+            lastProviderRequestAt = System.currentTimeMillis();
+            return image;
         }
     }
 
