@@ -82,7 +82,8 @@ public class StoryboardRenderService {
         try {
             job.status = "RUNNING";
             root = Files.createTempDirectory("riksdo-ai-render-");
-            List<Path> clips = new ArrayList<>();
+            List<Path> images = new ArrayList<>();
+            List<Integer> durations = new ArrayList<>();
             int index = 0;
             for (Object item : scenes) {
                 index++;
@@ -98,21 +99,24 @@ public class StoryboardRenderService {
                 int seconds = 8;
                 Object duration = scene.get("durationSeconds");
                 if (duration instanceof Number number) seconds = Math.max(5, Math.min(15, number.intValue()));
-                Path clip = root.resolve(String.format("clip-%02d.mp4", index));
-                makeClip(imageFile, clip, seconds, aspectRatio);
-                clips.add(clip);
+                images.add(imageFile);
+                durations.add(seconds);
                 job.completed = index;
             }
-            job.update("Assembling all scene images into the MP4…");
-            Path list = root.resolve("concat.txt");
-            StringBuilder entries = new StringBuilder();
-            for (Path clip : clips) entries.append("file '").append(clip.toAbsolutePath()).append("'\n");
-            Files.writeString(list, entries, StandardCharsets.UTF_8);
+            job.update("Assembling scene images into MP4 with OpenCV Python…");
+            Path manifest = root.resolve("manifest.json");
+            StringBuilder json = new StringBuilder();
+            json.append("{\\"aspectRatio\\":\\"").append(aspectRatio).append("\\",\\"scenes\\":[");
+            for (int i = 0; i < images.size(); i++) {
+                if (i > 0) json.append(",");
+                json.append("{\\"image\\":\\"").append(images.get(i).toAbsolutePath())
+                    .append("\\",\\"durationSeconds\\":").append(durations.get(i)).append("}");
+            }
+            json.append("]}");
+            Files.writeString(manifest, json.toString(), StandardCharsets.UTF_8);
             Path output = root.resolve("riksdo-video.mp4");
-            run(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
-                "-safe", "0", "-i", list.toAbsolutePath().toString(), "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-                "-movflags", "+faststart", output.toAbsolutePath().toString()), Duration.ofMinutes(5));
+            run(List.of("python3", "/app/opencv_render.py", manifest.toAbsolutePath().toString(),
+                output.toAbsolutePath().toString()), Duration.ofMinutes(10));
             job.output = output;
             job.status = "SUCCEEDED";
             job.update("Video ready. Download it now.");
@@ -181,26 +185,6 @@ public class StoryboardRenderService {
             throw new IOException("Free image provider returned an invalid image response.");
         }
         return response.body();
-    }
-
-    private void makeClip(Path image, Path output, int seconds, String ratio) throws Exception {
-        String size = "9:16".equals(ratio) ? "720:1280" : "1280:720";
-        String filter = "scale=" + size + ":force_original_aspect_ratio=increase,crop=" + size
-            + ",setsar=1,format=yuv420p";
-        run(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-loop", "1",
-            "-framerate", "24", "-i", image.toAbsolutePath().toString(), "-t", String.valueOf(seconds),
-            "-vf", filter, "-r", "24", "-c:v", "libx264", "-preset", "veryfast",
-            "-pix_fmt", "yuv420p", output.toAbsolutePath().toString()), Duration.ofMinutes(2));
-    }
-
-    private void run(List<String> command, Duration timeout) throws Exception {
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        boolean done = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        if (!done) { process.destroyForcibly(); throw new IOException("FFmpeg timed out."); }
-        if (process.exitValue() != 0) {
-            String detail = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            throw new IOException("FFmpeg failed: " + detail);
-        }
     }
 
     private void deleteTree(Path root) {
