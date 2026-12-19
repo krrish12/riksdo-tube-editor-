@@ -35,6 +35,7 @@ public class StoryboardRenderService {
     private static final class Job {
         volatile String status = "QUEUED";
         volatile int completed;
+        volatile int total;
         volatile String message = "Waiting to start";
         volatile String error;
         volatile Path output;
@@ -52,6 +53,7 @@ public class StoryboardRenderService {
         }
         String id = UUID.randomUUID().toString();
         Job job = new Job();
+        job.total = scenes.size();
         jobs.put(id, job);
         executor.submit(() -> render(id, job, scenes, aspectRatio));
         return view(id, job);
@@ -73,7 +75,7 @@ public class StoryboardRenderService {
     }
 
     private JobView view(String id, Job job) {
-        return new JobView(id, job.status, job.completed, job.completed, job.message, job.error);
+        return new JobView(id, job.status, job.completed, job.total, job.message, job.error);
     }
 
     private void render(String id, Job job, List<?> scenes, String aspectRatio) {
