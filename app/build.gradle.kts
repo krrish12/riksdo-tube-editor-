@@ -5,7 +5,7 @@ plugins {
 }
 
 val backendBaseUrl = providers.gradleProperty("BACKEND_BASE_URL")
-    .orElse("https://YOUR_BACKEND_HOST")
+    .orElse("https://riksdo-ai-backend-haa8.onrender.com")
     .get()
 
 android {
