@@ -93,6 +93,30 @@ class GeminiApi {
     }
 
 
+    suspend fun startStoryboardRender(storyboardJson: String, aspectRatio: String): JSONObject = withContext(Dispatchers.IO) {
+        val storyboard = try { JSONObject(storyboardJson) }
+            catch (error: Exception) { throw IOException("Storyboard JSON is invalid.") }
+        val payload = JSONObject().put("storyboard", storyboard).put("aspectRatio", aspectRatio)
+        executeJson(request("/api/v1/videos/storyboard-render", payload))
+    }
+
+    suspend fun checkStoryboardRender(jobId: String): JSONObject = withContext(Dispatchers.IO) {
+        executeJson(request("/api/v1/videos/storyboard-render/$jobId"))
+    }
+
+    suspend fun downloadStoryboardRender(jobId: String, cacheDir: File): File = withContext(Dispatchers.IO) {
+        val downloadClient = client.newBuilder().readTimeout(5, TimeUnit.MINUTES)
+            .callTimeout(6, TimeUnit.MINUTES).build()
+        val output = File(cacheDir, "riksdo-ai-video.mp4")
+        downloadClient.newCall(request("/api/v1/videos/storyboard-render/$jobId/download")).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Video download failed (${response.code}).")
+            val body = response.body ?: throw IOException("Video download was empty.")
+            FileOutputStream(output).use { destination -> body.byteStream().use { it.copyTo(destination) } }
+        }
+        if (!output.exists() || output.length() == 0L) throw IOException("The generated MP4 is empty.")
+        output
+    }
+
     suspend fun generateWithLocalWorker(
         workerUrl: String, workerToken: String, storyboardJson: String,
         aspectRatio: String, cacheDir: File
