@@ -117,11 +117,11 @@ def assemble_video(scenes: list[tuple[Path, int]], output: Path,
 
     concat_file = clip_dir / "concat.txt"
     concat_file.write_text(
-        "".join(f"file '{p.name}'\n" for p in clip_paths), encoding="utf-8"
+        "".join(f"file '{p.resolve().as_posix()}'\n" for p in clip_paths), encoding="utf-8"
     )
     run_checked([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "concat", "-safe", "0", "-i", concat_file.name,
+        "-f", "concat", "-safe", "0", "-i", str(concat_file.resolve()),
         "-c", "copy", "-movflags", "+faststart", str(output.resolve())
     ])
     print(f"Final video: {output.resolve()}", flush=True)
