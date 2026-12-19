@@ -106,11 +106,11 @@ public class StoryboardRenderService {
             job.update("Assembling scene images into MP4 with OpenCV Python…");
             Path manifest = root.resolve("manifest.json");
             StringBuilder json = new StringBuilder();
-            json.append("{\\"aspectRatio\\":\\"").append(aspectRatio).append("\\",\\"scenes\\":[");
+            json.append("{\"aspectRatio\":\"").append(aspectRatio).append("\",\"scenes\":[");
             for (int i = 0; i < images.size(); i++) {
                 if (i > 0) json.append(",");
-                json.append("{\\"image\\":\\"").append(images.get(i).toAbsolutePath())
-                    .append("\\",\\"durationSeconds\\":").append(durations.get(i)).append("}");
+                json.append("{\"image\":\"").append(images.get(i).toAbsolutePath())
+                    .append("\",\"durationSeconds\":").append(durations.get(i)).append("}");
             }
             json.append("]}");
             Files.writeString(manifest, json.toString(), StandardCharsets.UTF_8);
