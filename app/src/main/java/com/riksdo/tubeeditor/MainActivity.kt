@@ -57,6 +57,9 @@ private fun RiksdoApp() {
     var videoLoading by remember { mutableStateOf(false) }
     var clipDuration by remember { mutableFloatStateOf(8f) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    val settings = remember { context.getSharedPreferences("riksdo_worker", android.content.Context.MODE_PRIVATE) }
+    var workerUrl by remember { mutableStateOf(settings.getString("url", "") ?: "") }
+    var workerToken by remember { mutableStateOf(settings.getString("token", "") ?: "") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -199,138 +202,32 @@ private fun RiksdoApp() {
 
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Generate a video clip with Gemini Omni", fontWeight = FontWeight.SemiBold)
-                        Text("Gemini Omni creates short clips (5–15 seconds). Your longer duration setting is used for the storyboard plan.", color = Color.LightGray, fontSize = 12.sp)
-                        if (mode == "Image to video") {
-                            OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (selectedImage == null) "Choose starting image" else "Change starting image")
+                        Text("Free local image-sequence renderer", fontWeight = FontWeight.SemiBold)
+                        Text("Connect a computer running the Riksdo Python worker. It generates one image per storyboard scene and sequences them into an MP4. Gemini video generation is not used.", color = Color.LightGray, fontSize = 12.sp)
+                        OutlinedTextField(value = workerUrl, onValueChange = { workerUrl = it; settings.edit().putString("url", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker URL") }, placeholder = { Text("http://192.168.1.10:8765") }, singleLine = true)
+                        OutlinedTextField(value = workerToken, onValueChange = { workerToken = it; settings.edit().putString("token", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker access token (if configured)") }, singleLine = true)
+                        Text("Keep the worker private. Your phone and worker computer must be on a network that allows direct connections.", color = Color.LightGray, fontSize = 11.sp)
+                        Button(enabled = !videoLoading && storyboard.isNotBlank() && workerUrl.isNotBlank(), onClick = {
+                            videoLoading = true
+                            videoFileId = ""
+                            videoOperation = ""
+                            mergedVideoFile = null
+                            videoStatus = "Sending storyboard to your local image-generation worker…"
+                            scope.launch {
+                                try {
+                                    mergedVideoFile = GeminiApi().generateWithLocalWorker(workerUrl, workerToken, storyboard, format, context.cacheDir)
+                                    videoStatus = "Your MP4 is ready. Save it to your device."
+                                } catch (error: Exception) {
+                                    videoStatus = error.message ?: "Local video generation failed."
+                                } finally { videoLoading = false }
                             }
-                            selectedImage?.let { Text("Starting image selected", color = Accent, fontSize = 12.sp) }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Clip duration", color = Color.LightGray)
-                            Spacer(Modifier.weight(1f))
-                            Text("${clipDuration.toInt()} sec", color = Accent, fontWeight = FontWeight.Bold)
-                        }
-                        Slider(value = clipDuration, onValueChange = { clipDuration = it }, valueRange = 5f..15f)
-                        Button(
-                            enabled = !videoLoading && idea.isNotBlank() && (mode != "Image to video" || selectedImage != null),
-                            onClick = {
-                                videoLoading = true
-                                videoFileId = ""
-                                mergedVideoFile = null
-                                videoStatus = "Submitting prompt to Gemini Omni…"
-                                scope.launch {
-                                    try {
-                                        var imageB64: String? = null
-                                        var mimeType: String? = null
-                                        selectedImage?.let { uri ->
-                                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                                ?: throw IllegalStateException("Could not read the selected image.")
-                                            if (bytes.size > 8 * 1024 * 1024) throw IllegalArgumentException("Choose an image under 8 MB.")
-                                            imageB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                                            mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-                                        }
-                                        val creativePrompt = buildString {
-                                            append(idea.trim())
-                                            append(". Create a cinematic video in $language with expressive natural narration, synchronized sound effects, and suitable background music. Use a professional, warm voice rather than robotic text reading.")
-                                            if (storyboard.isNotBlank()) {
-                                                append("\nStoryboard guidance: ")
-                                                append(storyboard.take(6000))
-                                            }
-                                        }
-                                        val result = GeminiApi().generateVideo(
-                                            creativePrompt, format, clipDuration.toInt(), imageB64, mimeType
-                                        )
-                                        videoOperation = result.optString("interactionId")
-                                        videoStatus = "Gemini video job started. Check status while it renders."
-                                    } catch (error: Exception) {
-                                        videoStatus = error.message ?: "Gemini video request failed."
-                                    } finally { videoLoading = false }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Default.Movie, null)
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Movie, null)
                             Spacer(Modifier.width(8.dp))
-                            Text(if (videoLoading) "Starting video…" else "Generate video with Gemini")
+                            Text(if (videoLoading) "Generating scene images…" else "Generate free storyboard video")
                         }
-                        if (storyboard.isNotBlank()) {
-                            Text(
-                                "Full project rendering sends one Gemini video request per storyboard scene. Provider usage charges may apply.",
-                                color = Color.LightGray, fontSize = 11.sp
-                            )
-                            Button(
-                                enabled = !videoLoading,
-                                onClick = {
-                                    videoLoading = true
-                                    videoOperation = ""
-                                    videoFileId = ""
-                                    mergedVideoFile = null
-                                    videoStatus = "Preparing your scene-by-scene render…"
-                                    scope.launch {
-                                        try {
-                                            var imageB64: String? = null
-                                            var mimeType: String? = null
-                                            if (mode == "Image to video" && selectedImage != null) {
-                                                val bytes = context.contentResolver.openInputStream(selectedImage!!)?.use { it.readBytes() }
-                                                    ?: throw IllegalStateException("Could not read the selected image.")
-                                                if (bytes.size > 8 * 1024 * 1024) {
-                                                    throw IllegalArgumentException("Choose an image under 8 MB.")
-                                                }
-                                                imageB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                                                mimeType = context.contentResolver.getType(selectedImage!!) ?: "image/jpeg"
-                                            }
-                                            val finalFile = GeminiApi().generateFullProject(
-                                                storyboard, language, format, clipDuration.toInt(),
-                                                imageB64, mimeType, context.cacheDir
-                                            ) { progress -> videoStatus = progress }
-                                            mergedVideoFile = finalFile
-                                            videoStatus = "Your assembled project is ready. Save the MP4 to your device."
-                                        } catch (error: Exception) {
-                                            videoStatus = error.message ?: "Full project generation failed."
-                                        } finally {
-                                            videoLoading = false
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Default.Movie, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (videoLoading) "Rendering full project…" else "Generate full storyboard video")
-                            }
-                        }
-                        if (videoOperation.isNotBlank()) {
-                            OutlinedButton(
-                                enabled = !videoLoading,
-                                onClick = {
-                                    videoLoading = true
-                                    scope.launch {
-                                        try {
-                                            val result = GeminiApi().checkVideo(videoOperation)
-                                            videoStatus = result.optString("message", result.optString("status"))
-                                            videoFileId = if (result.optBoolean("downloadReady")) videoOperation else ""
-                                            mergedVideoFile = null
-                                            if (result.optString("status") == "FAILED") {
-                                                videoStatus = result.optString("error", "Video generation failed.")
-                                            }
-                                        } catch (error: Exception) {
-                                            videoStatus = error.message ?: "Could not check video status."
-                                        } finally { videoLoading = false }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Check generation status") }
-                        }
-                        if (videoFileId.isNotBlank() || mergedVideoFile != null) {
-                            Button(
-                                enabled = !videoLoading,
-                                onClick = { saveVideoPicker.launch("riksdo-video.mp4") },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Save MP4") }
+                        if (mergedVideoFile != null) {
+                            Button(enabled = !videoLoading, onClick = { saveVideoPicker.launch("riksdo-video.mp4") }, modifier = Modifier.fillMaxWidth()) { Text("Save MP4") }
                         }
                         if (videoStatus.isNotBlank()) Text(videoStatus, color = Accent, fontSize = 12.sp)
                     }
