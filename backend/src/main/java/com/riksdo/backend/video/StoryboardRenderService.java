@@ -24,12 +24,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class StoryboardRenderService {
-    private static final long FREE_API_INTERVAL_MS = 45_000L;
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(30)).followRedirects(HttpClient.Redirect.NORMAL).build();
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
-    private final Object providerRateLock = new Object();
-    private long lastProviderRequestAt;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
     public record JobView(String jobId, String status, int completedScenes, int totalScenes,
