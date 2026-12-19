@@ -4,14 +4,19 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class OmniVideoService {
+    private static final Logger log = LoggerFactory.getLogger(OmniVideoService.class);
+
     private final RestClient client;
     private final String apiKey;
     private final String model;
@@ -40,7 +45,8 @@ public class OmniVideoService {
         }
 
         List<Map<String, Object>> inputs = new ArrayList<>();
-        if (request.imageBase64() != null && !request.imageBase64().isBlank()) {
+        boolean hasImage = request.imageBase64() != null && !request.imageBase64().isBlank();
+        if (hasImage) {
             if (request.imageBase64().length() > 12_000_000) {
                 throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
                     "Selected image is too large. Choose an image under 8 MB.");
@@ -60,6 +66,11 @@ public class OmniVideoService {
             "background", true,
             "store", true,
             "stream", false,
+            "generation_config", Map.of(
+                "video_config", Map.of(
+                    "task", hasImage ? "image_to_video" : "text_to_video"
+                )
+            ),
             "response_format", Map.of(
                 "type", "video",
                 "duration", duration + "s",
@@ -84,9 +95,16 @@ public class OmniVideoService {
             );
         } catch (ResponseStatusException ex) {
             throw ex;
-        } catch (Exception ex) {
+        } catch (RestClientResponseException ex) {
+            log.error("Gemini video request rejected: HTTP {}, response body: {}",
+                ex.getStatusCode().value(), ex.getResponseBodyAsString());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "Gemini video generation request failed: " + ex.getMessage());
+                "Gemini video provider rejected the request (HTTP "
+                    + ex.getStatusCode().value() + "). Check Render logs for provider details.");
+        } catch (Exception ex) {
+            log.error("Gemini video request failed before an interaction was created.", ex);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Gemini video provider request failed. Check Render logs for details.");
         }
     }
 
@@ -144,8 +162,9 @@ public class OmniVideoService {
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
+            log.error("Could not retrieve Gemini video interaction status.", ex);
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "Could not retrieve Gemini video status: " + ex.getMessage());
+                "Could not retrieve Gemini video status. Check Render logs for details.");
         }
     }
 
