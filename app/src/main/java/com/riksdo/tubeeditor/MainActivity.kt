@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import kotlinx.coroutines.launch
 import java.io.FileInputStream
 
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RiksdoApp() {
+    val context = LocalContext.current
     var idea by remember { mutableStateOf("") }
     var duration by remember { mutableFloatStateOf(60f) }
     var language by remember { mutableStateOf("Telugu") }
@@ -57,11 +59,10 @@ private fun RiksdoApp() {
     var videoLoading by remember { mutableStateOf(false) }
     var clipDuration by remember { mutableFloatStateOf(8f) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
-    val settings = remember { context.getSharedPreferences("riksdo_worker", android.content.Context.MODE_PRIVATE) }
+    val settings = remember(context) { context.getSharedPreferences("riksdo_worker", android.content.Context.MODE_PRIVATE) }
     var workerUrl by remember { mutableStateOf(settings.getString("url", "") ?: "") }
     var workerToken by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedImage = uri
     }
@@ -204,7 +205,7 @@ private fun RiksdoApp() {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Free local image-sequence renderer", fontWeight = FontWeight.SemiBold)
                         Text("Connect a computer running the Riksdo Python worker. It generates one image per storyboard scene and sequences them into an MP4. Gemini video generation is not used.", color = Color.LightGray, fontSize = 12.sp)
-                        OutlinedTextField(value = workerUrl, onValueChange = { workerUrl = it; settings.edit().putString("url", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker URL") }, placeholder = { Text("http://192.168.1.10:8765") }, singleLine = true)
+                        OutlinedTextField(value = workerUrl, onValueChange = { workerUrl = it; settings.edit { putString("url", it) } }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker URL") }, placeholder = { Text("http://192.168.1.10:8765") }, singleLine = true)
                         OutlinedTextField(value = workerToken, onValueChange = { workerToken = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker access token (if configured)") }, singleLine = true)
                         Text("Keep the worker private. Your phone and worker computer must be on a network that allows direct connections.", color = Color.LightGray, fontSize = 11.sp)
                         Button(enabled = !videoLoading && storyboard.isNotBlank() && workerUrl.isNotBlank(), onClick = {
