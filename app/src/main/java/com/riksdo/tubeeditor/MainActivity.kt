@@ -201,7 +201,7 @@ private fun RiksdoApp() {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("AI image-to-video generation", fontWeight = FontWeight.SemiBold)
                         Text("Riksdo asks a hosted image model to create each storyboard scene, then assembles the images into an MP4. No local GPU or worker setup is needed.", color = Color.LightGray, fontSize = 12.sp)
-                        Text("Free image service is rate-limited: allow about 45 seconds between scene images. Larger projects can take a long time and depend on provider availability.", color = Color.LightGray, fontSize = 11.sp)
+                        Text("Images are generated one scene at a time. If the free image provider is busy, Riksdo will retry automatically; generation time depends on provider availability.", color = Color.LightGray, fontSize = 11.sp)
                         Button(enabled = !videoLoading && storyboard.isNotBlank(), onClick = {
                             videoLoading = true
                             videoFileId = ""
