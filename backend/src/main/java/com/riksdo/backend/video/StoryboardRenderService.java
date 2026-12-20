@@ -43,6 +43,10 @@ public class StoryboardRenderService {
     }
 
     public JobView submit(Map<String, Object> storyboard, String aspectRatio) {
+        return submit(storyboard, aspectRatio, "English");
+    }
+
+    public JobView submit(Map<String, Object> storyboard, String aspectRatio, String language) {
         Object raw = storyboard.get("scenes");
         if (!(raw instanceof List<?> scenes) || scenes.size() < 2 || scenes.size() > 20) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Storyboard must contain 2 to 20 scenes.");
@@ -54,7 +58,7 @@ public class StoryboardRenderService {
         Job job = new Job();
         job.total = scenes.size();
         jobs.put(id, job);
-        executor.submit(() -> render(id, job, scenes, aspectRatio));
+        executor.submit(() -> render(id, job, scenes, aspectRatio, language));
         return view(id, job);
     }
 
@@ -77,7 +81,7 @@ public class StoryboardRenderService {
         return new JobView(id, job.status, job.completed, job.total, job.message, job.error);
     }
 
-    private void render(String id, Job job, List<?> scenes, String aspectRatio) {
+    private void render(String id, Job job, List<?> scenes, String aspectRatio, String language) {
         Path root = null;
         try {
             job.status = "RUNNING";
@@ -103,7 +107,7 @@ public class StoryboardRenderService {
                 durations.add(seconds);
                 job.completed = index;
             }
-            job.update("Assembling scene images into MP4 with OpenCV Python…");
+            job.update("Adding cinematic camera motion and generating voice-over…");
             Path manifest = root.resolve("manifest.json");
             StringBuilder json = new StringBuilder();
             json.append("{\"aspectRatio\":\"").append(aspectRatio).append("\",\"scenes\":[");
@@ -126,6 +130,22 @@ public class StoryboardRenderService {
             job.update("Render failed.");
             if (root != null) deleteTree(root);
         }
+    }
+
+    private static String jsonString(String value) {
+        StringBuilder escaped = new StringBuilder("\\\"");
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> escaped.append("\\\\");
+                case '"' -> escaped.append("\\\"");
+                case '\\n' -> escaped.append("\\n");
+                case '\\r' -> escaped.append("\\r");
+                case '\\t' -> escaped.append("\\t");
+                default -> escaped.append(c);
+            }
+        }
+        return escaped.append("\\\"").toString();
     }
 
     private byte[] generateImageRateLimited(String prompt, String ratio, Job job, int sceneNumber) throws Exception {
