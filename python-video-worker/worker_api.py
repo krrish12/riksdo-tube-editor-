@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from generate_video import assemble_video, generate_images
+from generate_video import assemble_video, generate_images, generate_wan_video
 
 app = FastAPI(title="Riksdo Local Video Worker", version="1.0.0")
 
@@ -54,9 +54,14 @@ def generate(
     root = Path(tempfile.mkdtemp(prefix="riksdo-worker-"))
     output = root / "riksdo-generated.mp4"
     try:
-        image_dir = root / "images"
-        generated = generate_images(request.storyboard, image_dir, request.model, request.device)
-        assemble_video(generated, output, request.aspectRatio, request.fps)
+        if request.model == "Wan-AI/Wan2.1-T2V-1.3B-Diffusers":
+            generate_wan_video(
+                request.storyboard, output, request.aspectRatio, request.device, request.model
+            )
+        else:
+            image_dir = root / "images"
+            generated = generate_images(request.storyboard, image_dir, request.model, request.device)
+            assemble_video(generated, output, request.aspectRatio, request.fps)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
