@@ -8,11 +8,13 @@ a compatible PyTorch environment and preferably an NVIDIA GPU.
 
 1. Create a Python 3.8 environment on a GPU-capable host.
 2. Install a PyTorch build matching that host's CUDA version.
-3. Install this worker's dependencies:
+3. Install this worker's HTTP dependencies:
    `pip install -r requirements-fomm.txt`
 4. Clone the upstream research repository:
    `git clone https://github.com/rkuo2000/first-order-model /opt/first-order-model`
-5. Obtain a compatible pretrained checkpoint through a legitimate source and
+5. Install the upstream repository's Python dependencies in the same environment:
+   `pip install -r /opt/first-order-model/requirements.txt`
+6. Obtain a compatible pretrained checkpoint through a legitimate source and
    place it at `/models/vox.pth.tar` (or set `FOMM_CHECKPOINT`).
 6. Set `FOMM_CONFIG` to the matching YAML config. The default is
    `/opt/first-order-model/config/vox-256.yaml`.
