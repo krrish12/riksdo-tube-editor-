@@ -32,6 +32,29 @@ private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF1B1D26)
 private val Accent = Color(0xFF9B8CFF)
 
+private data class SceneEdit(val originalIndex: Int, val durationSeconds: Int, val narration: String)
+
+private fun parseSceneEdits(json: String): List<SceneEdit> = runCatching {
+    val scenes = org.json.JSONObject(json).getJSONArray("scenes")
+    (0 until scenes.length()).map { index ->
+        val scene = scenes.getJSONObject(index)
+        SceneEdit(index, scene.optInt("durationSeconds", 8).coerceIn(5, 15), scene.optString("narration"))
+    }
+}.getOrDefault(emptyList())
+
+private fun applySceneEdits(json: String, edits: List<SceneEdit>): String {
+    val root = org.json.JSONObject(json)
+    val original = root.getJSONArray("scenes")
+    val reordered = org.json.JSONArray()
+    edits.forEach { edit ->
+        val scene = original.getJSONObject(edit.originalIndex)
+        scene.put("durationSeconds", edit.durationSeconds)
+        reordered.put(scene)
+    }
+    root.put("scenes", reordered)
+    return root.toString()
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,9 +80,14 @@ private fun RiksdoApp() {
     var videoLoading by remember { mutableStateOf(false) }
     var clipDuration by remember { mutableFloatStateOf(8f) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    var selectedMusicUri by remember { mutableStateOf<Uri?>(null) }
+    var sceneEdits by remember { mutableStateOf(emptyList<SceneEdit>()) }
     val scope = rememberCoroutineScope()
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedImage = uri
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        selectedMusicUri = uri
     }
     val saveVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         if (uri != null && mergedVideoFile != null) {
@@ -163,6 +191,51 @@ private fun RiksdoApp() {
                     }
                 }
 
+                if (sceneEdits.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Timeline editor", fontWeight = FontWeight.Bold)
+                            Text("Reorder scenes and adjust each clip's duration before export.", color = Color.LightGray, fontSize = 12.sp)
+                            sceneEdits.forEachIndexed { index, scene ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Scene ${index + 1}", fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
+                                        Text("${scene.durationSeconds}s", color = Accent)
+                                        TextButton(enabled = index > 0, onClick = {
+                                            val updated = sceneEdits.toMutableList()
+                                            val item = updated.removeAt(index)
+                                            updated.add(index - 1, item)
+                                            sceneEdits = updated
+                                        }) { Text("↑") }
+                                        TextButton(enabled = index < sceneEdits.lastIndex, onClick = {
+                                            val updated = sceneEdits.toMutableList()
+                                            val item = updated.removeAt(index)
+                                            updated.add(index + 1, item)
+                                            sceneEdits = updated
+                                        }) { Text("↓") }
+                                    }
+                                    Slider(
+                                        value = scene.durationSeconds.toFloat(),
+                                        onValueChange = { value ->
+                                            sceneEdits = sceneEdits.toMutableList().also {
+                                                it[index] = scene.copy(durationSeconds = value.toInt())
+                                            }
+                                        },
+                                        valueRange = 5f..15f,
+                                        steps = 9
+                                    )
+                                    if (scene.narration.isNotBlank()) {
+                                        Text(scene.narration, color = Color.LightGray, fontSize = 11.sp, maxLines = 2)
+                                    }
+                                }
+                                if (index < sceneEdits.lastIndex) HorizontalDivider(color = Color.DarkGray)
+                            }
+                            Text("Total timeline: ${sceneEdits.sumOf { it.durationSeconds }} seconds", color = Accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
                 Button(
                     enabled = !loading,
                     onClick = {
@@ -178,6 +251,7 @@ private fun RiksdoApp() {
                                         idea.trim(), language, duration.toInt(), format, mode
                                     )
                                     storyboard = result.json
+                                    sceneEdits = parseSceneEdits(result.json)
                                     status = "Storyboard generated by ${result.model}."
                                 } catch (error: Exception) {
                                     status = error.message ?: "Could not connect to the AI backend."
@@ -201,6 +275,11 @@ private fun RiksdoApp() {
                         Text("AI image-to-video generation", fontWeight = FontWeight.SemiBold)
                         Text("Riksdo asks a hosted image model to create each storyboard scene, then assembles the images into an MP4. No local GPU or worker setup is needed.", color = Color.LightGray, fontSize = 12.sp)
                         Text("Images are generated one scene at a time. If the free image provider is busy, Riksdo will retry automatically; generation time depends on provider availability.", color = Color.LightGray, fontSize = 11.sp)
+                        OutlinedButton(onClick = { musicPicker.launch("audio/*") }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.MusicNote, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (selectedMusicUri == null) "Choose background music" else "Background music selected")
+                        }
                         Button(enabled = !videoLoading && storyboard.isNotBlank(), onClick = {
                             videoLoading = true
                             videoOperation = ""
@@ -209,7 +288,14 @@ private fun RiksdoApp() {
                             scope.launch {
                                 try {
                                     val api = GeminiApi()
-                                    val started = api.startStoryboardRender(storyboard, format, language)
+                                    val editedStoryboard = applySceneEdits(storyboard, sceneEdits)
+                                    val musicBase64 = selectedMusicUri?.let { uri ->
+                                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                            ?: throw IllegalStateException("Could not read the selected music file.")
+                                        if (bytes.size > 15 * 1024 * 1024) throw IllegalStateException("Choose a music file smaller than 15 MB.")
+                                        Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                    }
+                                    val started = api.startStoryboardRender(editedStoryboard, format, language, musicBase64)
                                     val jobId = started.optString("jobId")
                                     if (jobId.isBlank()) throw IllegalStateException("Backend did not return a render job ID.")
                                     videoOperation = jobId
