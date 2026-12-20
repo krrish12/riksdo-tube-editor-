@@ -151,7 +151,7 @@ public class StoryboardRenderService {
     }
 
     private static String jsonString(String value) {
-        StringBuilder escaped = new StringBuilder("\\\"");
+        StringBuilder escaped = new StringBuilder("\"");
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
             switch (c) {
@@ -163,7 +163,7 @@ public class StoryboardRenderService {
                 default -> escaped.append(c);
             }
         }
-        return escaped.append("\\\"").toString();
+        return escaped.append("\"").toString();
     }
 
     private byte[] generateImageRateLimited(String prompt, String ratio, Job job, int sceneNumber) throws Exception {
