@@ -209,7 +209,7 @@ private fun RiksdoApp() {
                             scope.launch {
                                 try {
                                     val api = GeminiApi()
-                                    val started = api.startStoryboardRender(storyboard, format)
+                                    val started = api.startStoryboardRender(storyboard, format, language)
                                     val jobId = started.optString("jobId")
                                     if (jobId.isBlank()) throw IllegalStateException("Backend did not return a render job ID.")
                                     videoOperation = jobId
