@@ -38,6 +38,7 @@ public class StoryboardRenderService {
         volatile String message = "Waiting to start";
         volatile String error;
         volatile Path output;
+        volatile List<Path> sceneImages = new ArrayList<>();
         volatile long updatedAt = System.currentTimeMillis();
         void update(String text) { message = text; updatedAt = System.currentTimeMillis(); }
     }
@@ -70,6 +71,16 @@ public class StoryboardRenderService {
         Job job = jobs.get(id);
         if (job == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Render job not found.");
         return view(id, job);
+    }
+
+    public Path scenePreview(String id, int index) {
+        Job job = jobs.get(id);
+        if (job == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Render job not found.");
+        List<Path> previews = job.sceneImages;
+        if (index < 0 || index >= previews.size()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Scene preview is not ready yet.");
+        Path image = previews.get(index);
+        if (!Files.isRegularFile(image)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Scene preview is not available.");
+        return image;
     }
 
     public Path output(String id) {
@@ -108,6 +119,7 @@ public class StoryboardRenderService {
                 Object duration = scene.get("durationSeconds");
                 if (duration instanceof Number number) seconds = Math.max(5, Math.min(15, number.intValue()));
                 images.add(imageFile);
+                job.sceneImages = new ArrayList<>(images);
                 durations.add(seconds);
                 job.completed = index;
             }
