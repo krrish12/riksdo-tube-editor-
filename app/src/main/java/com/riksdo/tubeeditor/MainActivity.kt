@@ -201,7 +201,7 @@ private fun RiksdoApp() {
                             Text("Reorder scenes and adjust each clip's duration before export.", color = Color.LightGray, fontSize = 12.sp)
                             sceneEdits.forEachIndexed { index, scene ->
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val previewFile = scenePreviewFiles.getOrNull(index)
+                                    val previewFile = scenePreviewFiles.getOrNull(scene.originalIndex)
                                     if (previewFile != null && previewFile.exists()) {
                                         val bitmap = remember(previewFile.absolutePath, previewFile.lastModified()) {
                                             BitmapFactory.decodeFile(previewFile.absolutePath)?.asImageBitmap()
@@ -326,18 +326,26 @@ private fun RiksdoApp() {
                                     var finished = false
                                     var attempts = 0
                                     while (!finished && attempts < 180) {
-                                        kotlinx.coroutines.delay(10_000)
+                                        kotlinx.coroutines.delay(2_000)
                                         attempts++
                                         val state = api.checkStoryboardRender(jobId)
                                         val completed = state.optInt("completedScenes")
                                         val total = state.optInt("totalScenes")
-                                        if (completed > scenePreviewFiles.size) {
-                                            val previews = scenePreviewFiles.toMutableList()
-                                            while (previews.size < completed) {
-                                                val sceneIndex = previews.size
-                                                previews.add(api.downloadScenePreview(jobId, sceneIndex, context.cacheDir))
+                                        // Publish each thumbnail immediately. A single unavailable preview
+                                        // must not stop the render-status polling or hide earlier images.
+                                        var previewIndex = scenePreviewFiles.size
+                                        while (previewIndex < completed) {
+                                            try {
+                                                val file = api.downloadScenePreview(jobId, previewIndex, context.cacheDir)
+                                                val previews = scenePreviewFiles.toMutableList()
+                                                while (previews.size <= previewIndex) previews.add(null)
+                                                previews[previewIndex] = file
+                                                scenePreviewFiles = previews.toList()
+                                            } catch (_: Exception) {
+                                                // The next status poll retries this scene preview.
+                                                break
                                             }
-                                            scenePreviewFiles = previews
+                                            previewIndex++
                                         }
                                         videoStatus = state.optString("message").ifBlank {
                                             "Generating scene images: $completed of $total…"
