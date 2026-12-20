@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,6 +18,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class StoryboardRenderController {
     private final StoryboardRenderService service;
     public StoryboardRenderController(StoryboardRenderService service) { this.service = service; }
+
+    // Lightweight preflight endpoint lets the Android client wake a sleeping Render instance
+    // before submitting a render job. It does not contact the image provider.
+    @GetMapping("/health")
+    public Map<String, String> health() {
+        return Map.of("status", "UP", "service", "storyboard-render");
+    }
 
     @PostMapping
     public StoryboardRenderService.JobView submit(@RequestBody Map<String, Object> body) {
