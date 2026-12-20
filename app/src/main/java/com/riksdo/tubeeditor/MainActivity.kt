@@ -85,6 +85,7 @@ private fun RiksdoApp() {
     var selectedMusicUri by remember { mutableStateOf<Uri?>(null) }
     var sceneEdits by remember { mutableStateOf(emptyList<SceneEdit>()) }
     var scenePreviewFiles by remember { mutableStateOf(emptyList<java.io.File?>()) }
+    var omniClipDuration by remember { mutableIntStateOf(8) }
     val scope = rememberCoroutineScope()
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedImage = uri
@@ -162,6 +163,11 @@ private fun RiksdoApp() {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Text to video", "Image to video").forEach { item ->
                                 FilterChip(selected = mode == item, onClick = { mode = item; if (item == "Text to video") selectedImage = null }, label = { Text(item) })
+                            }
+                        }
+                        if (mode == "Image to video") {
+                            OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (selectedImage == null) "Choose reference image" else "Reference image selected")
                             }
                         }
                     }
@@ -296,9 +302,67 @@ private fun RiksdoApp() {
 
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("AI image-to-video generation", fontWeight = FontWeight.SemiBold)
+                        Text("Storyboard MP4 fallback (animated images)", fontWeight = FontWeight.SemiBold)
                         Text("Riksdo asks a hosted image model to create each storyboard scene, then assembles the images into an MP4. No local GPU or worker setup is needed.", color = Color.LightGray, fontSize = 12.sp)
                         Text("Images are generated one scene at a time. If the free image provider is busy, Riksdo will retry automatically; generation time depends on provider availability.", color = Color.LightGray, fontSize = 11.sp)
+                        Text("Gemini Omni 1.2 Flash — real AI video", fontWeight = FontWeight.SemiBold, color = Accent)
+                        Text("Generate a moving video clip with native model audio. Choose a reference image above for image-to-video, or leave it in text mode.", color = Color.LightGray, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("AI clip length", color = Color.LightGray)
+                            Spacer(Modifier.weight(1f))
+                            Text("${omniClipDuration}s", color = Accent, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = omniClipDuration.toFloat(),
+                            onValueChange = { omniClipDuration = it.toInt() },
+                            valueRange = 3f..15f,
+                            steps = 11
+                        )
+                        Button(enabled = !videoLoading && idea.isNotBlank(), onClick = {
+                            if (mode == "Image to video" && selectedImage == null) {
+                                videoStatus = "Choose a reference image for image-to-video generation."
+                            } else {
+                                videoLoading = true
+                                mergedVideoFile = null
+                                videoStatus = "Generating a real AI video clip with Gemini Omni 1.2 Flash…"
+                                scope.launch {
+                                    try {
+                                        val imageBase64 = selectedImage?.let { uri ->
+                                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                                ?: throw IllegalStateException("Could not read the selected reference image.")
+                                            if (bytes.size > 10 * 1024 * 1024) throw IllegalStateException("Choose a reference image smaller than 10 MB.")
+                                            Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                        }
+                                        val mimeType = selectedImage?.let { context.contentResolver.getType(it) } ?: "image/jpeg"
+                                        val result = GeminiApi().generateOmniVideo(
+                                            prompt = idea.trim(),
+                                            imageBase64 = imageBase64,
+                                            imageMimeType = mimeType,
+                                            durationSeconds = omniClipDuration,
+                                            aspectRatio = format
+                                        )
+                                        val encoded = result.optString("videoBase64")
+                                        if (encoded.isBlank()) throw IllegalStateException("Gemini Omni did not return an MP4 video.")
+                                        val videoBytes = Base64.decode(encoded, Base64.DEFAULT)
+                                        if (videoBytes.isEmpty()) throw IllegalStateException("Gemini Omni returned an empty video.")
+                                        val output = java.io.File(context.cacheDir, "riksdo-omni-video.mp4")
+                                        output.writeBytes(videoBytes)
+                                        mergedVideoFile = output
+                                        videoStatus = "Gemini Omni video is ready. Save the MP4 to your device."
+                                    } catch (error: Exception) {
+                                        videoStatus = error.message ?: "Gemini Omni video generation failed."
+                                    } finally {
+                                        videoLoading = false
+                                    }
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.AutoAwesome, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (videoLoading) "Generating real AI video…" else "Generate real AI video")
+                        }
+                        if (videoStatus.isNotBlank()) Text(videoStatus, color = Accent, fontSize = 12.sp)
                         OutlinedButton(onClick = { musicPicker.launch("audio/*") }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.MusicNote, null)
                             Spacer(Modifier.width(8.dp))
@@ -367,7 +431,7 @@ private fun RiksdoApp() {
                         }, modifier = Modifier.fillMaxWidth()) {
                             if (videoLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Movie, null)
                             Spacer(Modifier.width(8.dp))
-                            Text(if (videoLoading) "Generating AI images…" else "Generate AI video")
+                            Text(if (videoLoading) "Building storyboard MP4…" else "Build storyboard MP4 (animated images)")
                         }
                         if (mergedVideoFile != null) {
                             Button(enabled = !videoLoading, onClick = { saveVideoPicker.launch("riksdo-video.mp4") }, modifier = Modifier.fillMaxWidth()) { Text("Save MP4") }
