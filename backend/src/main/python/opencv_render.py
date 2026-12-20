@@ -41,8 +41,8 @@ def main():
         raise SystemExit("Usage: opencv_render.py manifest.json output.mp4")
     manifest_path, output_path = map(Path, sys.argv[1:])
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    width, height = (720, 1280) if data["aspectRatio"] == "9:16" else (1280, 720)
-    fps = 24
+    width, height = (640, 1138) if data["aspectRatio"] == "9:16" else (1138, 640)
+    fps = 20
     scenes = data["scenes"]
     total_seconds = sum(max(1, int(s["durationSeconds"])) for s in scenes)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,7 +59,15 @@ def main():
             frame_count = seconds * fps
             for frame_number in range(frame_count):
                 progress = frame_number / max(1, frame_count - 1)
-                writer.write(cinematic_frame(image, width, height, progress, scene_index))
+                if frame_number == 0:
+                    prepared = cv2.resize(image, (max(width, int(width * 1.16)), max(height, int(height * 1.16))), interpolation=cv2.INTER_LINEAR)
+                ph, pw = prepared.shape[:2]
+                zoom = 1.04 + 0.12 * progress
+                cw = max(width, min(pw, int(width * 1.16 / zoom)))
+                ch = max(height, min(ph, int(height * 1.16 / zoom)))
+                crop = prepared[(ph-ch)//2:(ph-ch)//2+ch, (pw-cw)//2:(pw-cw)//2+cw]
+                frame = cv2.resize(crop, (width, height), interpolation=cv2.INTER_LINEAR)
+                writer.write(cv2.convertScaleAbs(frame, alpha=1.04, beta=-2))
     finally:
         writer.release()
 
