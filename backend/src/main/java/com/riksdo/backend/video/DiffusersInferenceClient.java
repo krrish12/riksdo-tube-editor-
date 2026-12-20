@@ -26,7 +26,7 @@ public class DiffusersInferenceClient {
         var http = java.net.http.HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(25)).build();
         var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(http);
-        factory.setReadTimeout(Duration.ofMinutes(12));
+        factory.setReadTimeout(Duration.ofMinutes(30));
         this.client = RestClient.builder().requestFactory(factory).build();
     }
 
