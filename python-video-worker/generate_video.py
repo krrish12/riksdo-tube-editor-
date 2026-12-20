@@ -127,6 +127,74 @@ def assemble_video(scenes: list[tuple[Path, int]], output: Path,
     print(f"Final video: {output.resolve()}", flush=True)
 
 
+def generate_wan_video(storyboard: dict[str, Any], output: Path,
+                       aspect_ratio: str, device: str = "auto",
+                       model_id: str = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers") -> None:
+    """Generate real temporal video clips with Wan2.1 and concatenate them."""
+    from diffusers import DiffusionPipeline
+    from diffusers.utils import export_to_video
+
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError("FFmpeg is required. Install it and ensure it is on PATH.")
+    if aspect_ratio not in {"9:16", "16:9"}:
+        raise ValueError("aspect ratio must be 9:16 or 16:9")
+    actual_device = "cuda" if device == "auto" and torch.cuda.is_available() else device
+    if actual_device != "cuda" or not torch.cuda.is_available():
+        raise RuntimeError(
+            "Wan2.1 T2V requires an NVIDIA CUDA GPU. Run this worker on a GPU runtime "
+            "(for example, a Colab T4); free CPU-only Render is not supported."
+        )
+
+    scenes = storyboard.get("scenes")
+    if not isinstance(scenes, list) or not 1 <= len(scenes) <= 6:
+        raise ValueError("Wan2.1 supports 1 to 6 scenes per request to limit GPU time.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    clip_dir = output.parent / (output.stem + "-wan-clips")
+    clip_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"Loading Wan2.1 model {model_id} on CUDA ...", flush=True)
+    pipe = DiffusionPipeline.from_pretrained(
+        model_id, torch_dtype=torch.float16
+    ).to("cuda")
+    if hasattr(pipe, "enable_attention_slicing"):
+        pipe.enable_attention_slicing()
+
+    clips: list[Path] = []
+    try:
+        for index, scene in enumerate(scenes, start=1):
+            if not isinstance(scene, dict):
+                raise ValueError(f"Scene {index} must be a JSON object.")
+            prompt = str(
+                scene.get("visualPrompt") or scene.get("imagePrompt") or scene.get("prompt") or ""
+            ).strip()
+            if not prompt:
+                raise ValueError(f"Scene {index} has no visualPrompt.")
+            print(f"Generating Wan2.1 scene {index}/{len(scenes)} ...", flush=True)
+            result = pipe(prompt, num_frames=49)
+            frames = result.frames[0]
+            clip_path = clip_dir / f"wan-scene-{index:02d}.mp4"
+            export_to_video(frames, str(clip_path), fps=16)
+            clips.append(clip_path)
+            del result
+    finally:
+        del pipe
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    concat_file = clip_dir / "concat.txt"
+    concat_file.write_text(
+        "".join(f"file '{p.resolve().as_posix()}'\\n" for p in clips),
+        encoding="utf-8"
+    )
+    run_checked([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "concat", "-safe", "0", "-i", str(concat_file.resolve()),
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        str(output.resolve())
+    ])
+    print(f"Wan2.1 video: {output.resolve()}", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate storyboard images and sequence them into an MP4."
