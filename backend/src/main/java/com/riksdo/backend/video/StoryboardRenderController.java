@@ -35,7 +35,9 @@ public class StoryboardRenderController {
         }
         @SuppressWarnings("unchecked")
         Map<String, Object> typed = (Map<String, Object>) map;
-        return service.submit(typed, String.valueOf(body.getOrDefault("aspectRatio", "9:16")));
+        return service.submit(typed,
+            String.valueOf(body.getOrDefault("aspectRatio", "9:16")),
+            String.valueOf(body.getOrDefault("language", "English")));
     }
 
     @GetMapping("/{jobId}")
