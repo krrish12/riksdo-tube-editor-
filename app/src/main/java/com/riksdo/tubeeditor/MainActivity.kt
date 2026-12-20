@@ -82,6 +82,7 @@ private fun RiksdoApp() {
     var videoLoading by remember { mutableStateOf(false) }
     var clipDuration by remember { mutableFloatStateOf(8f) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    var selectedDrivingVideo by remember { mutableStateOf<Uri?>(null) }
     var selectedMusicUri by remember { mutableStateOf<Uri?>(null) }
     var sceneEdits by remember { mutableStateOf(emptyList<SceneEdit>()) }
     var scenePreviewFiles by remember { mutableStateOf(emptyList<java.io.File?>()) }
@@ -92,6 +93,9 @@ private fun RiksdoApp() {
     }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedMusicUri = uri
+    }
+    val drivingVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        selectedDrivingVideo = uri
     }
     val saveVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         if (uri != null && mergedVideoFile != null) {
@@ -305,6 +309,43 @@ private fun RiksdoApp() {
                         Text("Storyboard MP4 fallback (animated images)", fontWeight = FontWeight.SemiBold)
                         Text("Riksdo asks a hosted image model to create each storyboard scene, then assembles the images into an MP4. No local GPU or worker setup is needed.", color = Color.LightGray, fontSize = 12.sp)
                         Text("Images are generated one scene at a time. If the free image provider is busy, Riksdo will retry automatically; generation time depends on provider availability.", color = Color.LightGray, fontSize = 11.sp)
+                        Text("FOMM scene animation", fontWeight = FontWeight.SemiBold, color = Accent)
+                        Text("Animate a selected still image using motion from a reference clip. Requires a configured GPU worker and pretrained checkpoint.", color = Color.LightGray, fontSize = 12.sp)
+                        OutlinedButton(onClick = { drivingVideoPicker.launch("video/*") }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (selectedDrivingVideo == null) "Choose motion-reference video" else "Motion-reference video selected")
+                        }
+                        Button(enabled = !videoLoading && selectedImage != null && selectedDrivingVideo != null, onClick = {
+                            videoLoading = true
+                            mergedVideoFile = null
+                            videoStatus = "Animating scene with FOMM…"
+                            scope.launch {
+                                try {
+                                    val imageUri = selectedImage ?: throw IllegalStateException("Choose a scene image first.")
+                                    val motionUri = selectedDrivingVideo ?: throw IllegalStateException("Choose a motion-reference video.")
+                                    val imageFile = java.io.File(context.cacheDir, "fomm-source-image")
+                                    context.contentResolver.openInputStream(imageUri)?.use { input ->
+                                        imageFile.outputStream().use { input.copyTo(it) }
+                                    } ?: throw IllegalStateException("Could not read the scene image.")
+                                    val motionFile = java.io.File(context.cacheDir, "fomm-driving-video")
+                                    context.contentResolver.openInputStream(motionUri)?.use { input ->
+                                        motionFile.outputStream().use { input.copyTo(it) }
+                                    } ?: throw IllegalStateException("Could not read the motion-reference video.")
+                                    if (imageFile.length() > 25L * 1024 * 1024 || motionFile.length() > 25L * 1024 * 1024) {
+                                        throw IllegalStateException("Each FOMM input must be 25 MB or smaller.")
+                                    }
+                                    val output = java.io.File(context.cacheDir, "riksdo-fomm-animated.mp4")
+                                    GeminiApi().animateFommScene(imageFile, motionFile, output)
+                                    mergedVideoFile = output
+                                    videoStatus = "FOMM animated scene is ready. Save the MP4 to your device."
+                                } catch (error: Exception) {
+                                    videoStatus = error.message ?: "FOMM animation failed."
+                                } finally {
+                                    videoLoading = false
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (videoLoading) "Animating scene…" else "Animate scene with FOMM")
+                        }
                         Text("Gemini Omni 1.2 Flash — real AI video", fontWeight = FontWeight.SemiBold, color = Accent)
                         Text("Generate a moving video clip with native model audio. Choose a reference image above for image-to-video, or leave it in text mode.", color = Color.LightGray, fontSize = 12.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
