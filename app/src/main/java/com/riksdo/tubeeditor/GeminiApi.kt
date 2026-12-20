@@ -162,4 +162,52 @@ class GeminiApi {
         if (!output.exists() || output.length() == 0L) throw IOException("The generated MP4 is empty.")
         output
     }
+
+    // Upload one scene image and its motion-reference clip to the server-side FOMM worker.
+    suspend fun animateFommScene(sourceImage: File, drivingVideo: File, output: File): File =
+        withContext(Dispatchers.IO) {
+            if (!sourceImage.isFile || sourceImage.length() == 0L) {
+                throw IOException("The selected scene image is missing or empty.")
+            }
+            if (!drivingVideo.isFile || drivingVideo.length() == 0L) {
+                throw IOException("The selected motion-reference video is missing or empty.")
+            }
+            val imageType = when (sourceImage.extension.lowercase()) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }.toMediaType()
+            val videoType = when (drivingVideo.extension.lowercase()) {
+                "mov" -> "video/quicktime"
+                "avi" -> "video/x-msvideo"
+                "webm" -> "video/webm"
+                else -> "video/mp4"
+            }.toMediaType()
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("source_image", sourceImage.name, sourceImage.asRequestBody(imageType))
+                .addFormDataPart("driving_video", drivingVideo.name, drivingVideo.asRequestBody(videoType))
+                .build()
+            val callClient = client.newBuilder()
+                .readTimeout(11, TimeUnit.MINUTES)
+                .writeTimeout(3, TimeUnit.MINUTES)
+                .callTimeout(12, TimeUnit.MINUTES)
+                .build()
+            val callRequest = Request.Builder()
+                .url("${BuildConfig.BACKEND_BASE_URL.trimEnd('/')}/api/v1/videos/fomm/animate")
+                .post(multipart)
+                .build()
+            callClient.newCall(callRequest).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val detail = response.body?.string().orEmpty().replace(Regex("\\\\s+"), " ").take(400)
+                    throw IOException("FOMM backend HTTP ${response.code}: ${detail.ifBlank { response.message }}")
+                }
+                val body = response.body ?: throw IOException("FOMM worker returned an empty response.")
+                output.outputStream().use { destination -> body.byteStream().use { it.copyTo(destination) } }
+            }
+            if (!output.isFile || output.length() == 0L) {
+                throw IOException("FOMM worker returned an empty MP4.")
+            }
+            output
+        }
 }
