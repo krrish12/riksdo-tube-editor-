@@ -157,9 +157,9 @@ public class StoryboardRenderService {
             switch (c) {
                 case '\\' -> escaped.append("\\\\");
                 case '"' -> escaped.append("\\\"");
-                case '\\n' -> escaped.append("\\n");
-                case '\\r' -> escaped.append("\\r");
-                case '\\t' -> escaped.append("\\t");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
                 default -> escaped.append(c);
             }
         }
