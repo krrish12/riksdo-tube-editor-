@@ -32,10 +32,10 @@ public class FommAnimationController {
     ) {
         this.workerUrl = workerUrl == null ? "" : workerUrl.trim();
         this.workerToken = workerToken == null ? "" : workerToken.trim();
-        this.client = RestClient.builder()
-            .requestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory(
-                java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build()))
-            .build();
+        var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(
+            java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build());
+        factory.setReadTimeout(Duration.ofMinutes(10));
+        this.client = RestClient.builder().requestFactory(factory).build();
     }
 
     @PostMapping(value = "/animate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
