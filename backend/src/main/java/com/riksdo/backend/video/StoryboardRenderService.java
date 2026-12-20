@@ -139,8 +139,8 @@ public class StoryboardRenderService {
                 return generateImage(prompt, ratio);
             } catch (ProviderHttpException ex) {
                 boolean freeQuotaWait = ex.statusCode == 402 && ex.retryAfterSeconds > 0;
-                boolean transient = ex.statusCode == 429 || ex.statusCode >= 500 || freeQuotaWait;
-                if (attempt == maxAttempts || !transient) throw ex;
+                boolean shouldRetry = ex.statusCode == 429 || ex.statusCode >= 500 || freeQuotaWait;
+                if (attempt == maxAttempts || !shouldRetry) throw ex;
                 long delayMs = ex.retryAfterSeconds > 0
                     ? Math.min(ex.retryAfterSeconds * 1000L, 180_000L)
                     : Math.min(5_000L * (1L << (attempt - 1)), 60_000L);
