@@ -21,3 +21,6 @@ riksdo:
   fomm:
     worker-url: ${FOMM_WORKER_URL:}
     worker-token: ${FOMM_WORKER_TOKEN:}
+  diffusers:
+    worker-url: ${DIFFUSERS_WORKER_URL:}
+    worker-token: ${DIFFUSERS_WORKER_TOKEN:}
