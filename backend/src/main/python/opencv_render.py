@@ -79,12 +79,23 @@ def main():
     narration_path = output_path.with_name("voiceover.mp3")
     edge_tts = "/opt/venv/bin/edge-tts"
     run([edge_tts, "--voice", voice, "--text", narration, "--write-media", str(narration_path)])
-    # Keep the full video duration; pad the voice track with silence if narration ends early.
-    run([
-        "ffmpeg", "-y", "-i", str(silent_path), "-i", str(narration_path),
-        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
-        "-af", "apad", "-t", str(total_seconds), "-movflags", "+faststart", str(output_path)
-    ])
+    # Keep the full video duration; optionally mix user-selected background music under narration.
+    music_path = data.get("musicPath")
+    if music_path and Path(music_path).is_file():
+        run([
+            "ffmpeg", "-y", "-i", str(silent_path), "-i", str(narration_path),
+            "-stream_loop", "-1", "-i", str(music_path),
+            "-filter_complex",
+            "[1:a]volume=1.0[voice];[2:a]volume=0.18[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]",
+            "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
+            "-t", str(total_seconds), "-movflags", "+faststart", str(output_path)
+        ])
+    else:
+        run([
+            "ffmpeg", "-y", "-i", str(silent_path), "-i", str(narration_path),
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+            "-af", "apad", "-t", str(total_seconds), "-movflags", "+faststart", str(output_path)
+        ])
     silent_path.unlink(missing_ok=True)
     narration_path.unlink(missing_ok=True)
 
