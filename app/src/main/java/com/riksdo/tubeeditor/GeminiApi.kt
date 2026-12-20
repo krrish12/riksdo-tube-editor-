@@ -112,6 +112,17 @@ class GeminiApi {
         executeJson(request("/api/v1/videos/storyboard-render/$jobId"))
     }
 
+    suspend fun downloadScenePreview(jobId: String, sceneIndex: Int, cacheDir: File): File = withContext(Dispatchers.IO) {
+        val output = File(cacheDir, "riksdo-scene-${jobId.take(8)}-$sceneIndex.jpg")
+        client.newCall(request("/api/v1/videos/storyboard-render/$jobId/scenes/$sceneIndex/preview")).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Scene preview $sceneIndex is not ready (${response.code}).")
+            val body = response.body ?: throw IOException("Scene preview was empty.")
+            FileOutputStream(output).use { destination -> body.byteStream().use { it.copyTo(destination) } }
+        }
+        if (!output.exists() || output.length() == 0L) throw IOException("Scene preview $sceneIndex is empty.")
+        output
+    }
+
     suspend fun downloadStoryboardRender(jobId: String, cacheDir: File): File = withContext(Dispatchers.IO) {
         val downloadClient = client.newBuilder().readTimeout(5, TimeUnit.MINUTES)
             .callTimeout(6, TimeUnit.MINUTES).build()
