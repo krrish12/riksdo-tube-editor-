@@ -1,0 +1,9 @@
+# Install a PyTorch build matching the host CUDA version first.
+# FOMM is an older research repository; use a Python 3.8 environment for compatibility.
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+imageio==2.36.1
+imageio-ffmpeg==0.5.1
+imageio[ffmpeg]
+PyYAML==6.0.2
