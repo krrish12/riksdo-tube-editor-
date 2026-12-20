@@ -37,7 +37,8 @@ public class StoryboardRenderController {
         Map<String, Object> typed = (Map<String, Object>) map;
         return service.submit(typed,
             String.valueOf(body.getOrDefault("aspectRatio", "9:16")),
-            String.valueOf(body.getOrDefault("language", "English")));
+            String.valueOf(body.getOrDefault("language", "English")),
+            body.get("musicBase64") == null ? null : String.valueOf(body.get("musicBase64")));
     }
 
     @GetMapping("/{jobId}")
