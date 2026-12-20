@@ -37,7 +37,21 @@ def load_storyboard(path: Path) -> dict[str, Any]:
     return raw
 
 
+def ffmpeg_executable() -> str:
+    system_ffmpeg = shutil.which("ffmpeg")
+    if system_ffmpeg:
+        return system_ffmpeg
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as exc:
+        raise RuntimeError("FFmpeg is required. Install ffmpeg or imageio-ffmpeg.") from exc
+
+
 def run_checked(command: list[str]) -> None:
+    command = list(command)
+    if command and command[0] == "ffmpeg":
+        command[0] = ffmpeg_executable()
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
         detail = (result.stderr or result.stdout)[-4000:]
@@ -92,8 +106,7 @@ def generate_images(storyboard: dict[str, Any], output_dir: Path,
 
 def assemble_video(scenes: list[tuple[Path, int]], output: Path,
                    aspect_ratio: str, fps: int) -> None:
-    if shutil.which("ffmpeg") is None:
-        raise RuntimeError("FFmpeg is required. Install it and ensure it is on PATH.")
+    ffmpeg_executable()
     if aspect_ratio not in {"9:16", "16:9"}:
         raise ValueError("aspect ratio must be 9:16 or 16:9")
     width, height = (720, 1280) if aspect_ratio == "9:16" else (1280, 720)
