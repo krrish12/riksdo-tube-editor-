@@ -216,7 +216,7 @@ class GeminiApi {
         storyboardJson: String,
         aspectRatio: String,
         outputFile: File,
-        model: String = "stabilityai/sd-turbo",
+        model: String = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
         device: String = "auto"
     ): File = withContext(Dispatchers.IO) {
         val storyboard = try { JSONObject(storyboardJson) }
