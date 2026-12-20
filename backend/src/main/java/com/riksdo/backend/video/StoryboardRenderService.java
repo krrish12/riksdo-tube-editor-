@@ -26,7 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class StoryboardRenderService {
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(30)).followRedirects(HttpClient.Redirect.NORMAL).build();
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
     public record JobView(String jobId, String status, int completedScenes, int totalScenes,
@@ -63,6 +63,9 @@ public class StoryboardRenderService {
         Job job = new Job();
         job.total = scenes.size();
         jobs.put(id, job);
+        System.out.println("RIKSDO_RENDER_QUEUED jobId=" + id + " scenes=" + scenes.size()
+            + " activeWorkers=" + ((java.util.concurrent.ThreadPoolExecutor) executor).getActiveCount()
+            + " queuedJobs=" + ((java.util.concurrent.ThreadPoolExecutor) executor).getQueue().size());
         executor.submit(() -> render(id, job, scenes, aspectRatio, language, musicBase64));
         return view(id, job);
     }
@@ -100,6 +103,8 @@ public class StoryboardRenderService {
         Path root = null;
         try {
             job.status = "RUNNING";
+            job.update("Starting scene image generation…");
+            System.out.println("RIKSDO_RENDER_STARTED jobId=" + id + " totalScenes=" + scenes.size());
             root = Files.createTempDirectory("riksdo-ai-render-");
             List<Path> images = new ArrayList<>();
             List<Integer> durations = new ArrayList<>();
@@ -154,9 +159,11 @@ public class StoryboardRenderService {
             job.output = output;
             job.status = "SUCCEEDED";
             job.update("Video ready. Download it now.");
+            System.out.println("RIKSDO_RENDER_SUCCEEDED jobId=" + id);
         } catch (Exception ex) {
             job.status = "FAILED";
             job.error = ex.getMessage() == null ? "Image generation failed." : ex.getMessage();
+            System.err.println("RIKSDO_RENDER_FAILED jobId=" + id + " error=" + job.error);
             job.update("Render failed.");
             if (root != null) deleteTree(root);
         }
