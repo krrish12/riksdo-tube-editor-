@@ -322,11 +322,11 @@ private fun RiksdoApp() {
                                 try {
                                     val imageUri = selectedImage ?: throw IllegalStateException("Choose a scene image first.")
                                     val motionUri = selectedDrivingVideo ?: throw IllegalStateException("Choose a motion-reference video.")
-                                    val imageFile = java.io.File(context.cacheDir, "fomm-source-image")
+                                    val imageFile = java.io.File(context.cacheDir, "fomm-source-image.png")
                                     context.contentResolver.openInputStream(imageUri)?.use { input ->
                                         imageFile.outputStream().use { input.copyTo(it) }
                                     } ?: throw IllegalStateException("Could not read the scene image.")
-                                    val motionFile = java.io.File(context.cacheDir, "fomm-driving-video")
+                                    val motionFile = java.io.File(context.cacheDir, "fomm-driving-video.mp4")
                                     context.contentResolver.openInputStream(motionUri)?.use { input ->
                                         motionFile.outputStream().use { input.copyTo(it) }
                                     } ?: throw IllegalStateException("Could not read the motion-reference video.")
