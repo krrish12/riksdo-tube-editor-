@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Assemble storyboard stills into an MP4 using OpenCV."""
+"""Create a cinematic MP4 with animated camera moves and spoken narration."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,16 +9,31 @@ import cv2
 import numpy as np
 
 
-def fit_frame(image, width, height):
+def cinematic_frame(image, width, height, progress, scene_index):
     ih, iw = image.shape[:2]
-    scale = max(width / iw, height / ih)
-    resized = cv2.resize(image, (round(iw * scale), round(ih * scale)), interpolation=cv2.INTER_AREA)
-    y = max(0, (resized.shape[0] - height) // 2)
-    x = max(0, (resized.shape[1] - width) // 2)
-    frame = resized[y:y + height, x:x + width]
-    if frame.shape[0] != height or frame.shape[1] != width:
-        frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+    # Gentle alternating push-in / pull-out with a slow horizontal drift.
+    direction = 1.0 if scene_index % 2 == 0 else -1.0
+    zoom = 1.04 + 0.12 * progress
+    scaled_w = max(width, int(width * zoom))
+    scaled_h = max(height, int(height * zoom))
+    resized = cv2.resize(image, (scaled_w, scaled_h), interpolation=cv2.INTER_CUBIC)
+    extra_x = max(0, scaled_w - width)
+    extra_y = max(0, scaled_h - height)
+    drift = (progress - 0.5) * 0.65 * direction
+    x = int(extra_x * (0.5 + drift))
+    y = int(extra_y * (0.5 - drift * 0.25))
+    x = max(0, min(extra_x, x))
+    y = max(0, min(extra_y, y))
+    frame = resized[y:y + height, x:x + width].copy()
+    # Subtle cinematic contrast and color treatment without changing image identity.
+    frame = cv2.convertScaleAbs(frame, alpha=1.06, beta=-3)
     return frame
+
+
+def run(command):
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(result.stdout[-2500:] or "Media processing command failed.")
 
 
 def main():
@@ -27,20 +43,50 @@ def main():
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     width, height = (720, 1280) if data["aspectRatio"] == "9:16" else (1280, 720)
     fps = 24
+    scenes = data["scenes"]
+    total_seconds = sum(max(1, int(s["durationSeconds"])) for s in scenes)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    writer = cv2.VideoWriter(str(output_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+    silent_path = output_path.with_name("silent-video.mp4")
+    writer = cv2.VideoWriter(str(silent_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
     if not writer.isOpened():
         raise RuntimeError("OpenCV could not initialize the MP4 video writer.")
     try:
-        for scene in data["scenes"]:
+        for scene_index, scene in enumerate(scenes):
             image = cv2.imread(str(scene["image"]), cv2.IMREAD_COLOR)
             if image is None:
                 raise RuntimeError("Could not read storyboard image: " + str(scene["image"]))
-            frame = fit_frame(image, width, height)
-            for _ in range(max(1, int(scene["durationSeconds"])) * fps):
-                writer.write(frame)
+            seconds = max(1, int(scene["durationSeconds"]))
+            frame_count = seconds * fps
+            for frame_number in range(frame_count):
+                progress = frame_number / max(1, frame_count - 1)
+                writer.write(cinematic_frame(image, width, height, progress, scene_index))
     finally:
         writer.release()
+
+    narration = " ".join(str(s.get("narration", "")).strip() for s in scenes if str(s.get("narration", "")).strip())
+    if not narration:
+        narration = str(data.get("narration", "")).strip()
+    if not narration:
+        raise RuntimeError("Storyboard contains no narration text; cannot create the requested voice-over.")
+
+    language = str(data.get("language", "English")).lower()
+    voices = {
+        "telugu": "te-IN-ShrutiNeural",
+        "hindi": "hi-IN-SwaraNeural",
+        "english": "en-IN-NeerjaNeural",
+    }
+    voice = voices.get(language, "en-IN-NeerjaNeural")
+    narration_path = output_path.with_name("voiceover.mp3")
+    edge_tts = "/opt/venv/bin/edge-tts"
+    run([edge_tts, "--voice", voice, "--text", narration, "--write-media", str(narration_path)])
+    # Keep the full video duration; pad the voice track with silence if narration ends early.
+    run([
+        "ffmpeg", "-y", "-i", str(silent_path), "-i", str(narration_path),
+        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+        "-af", "apad", "-t", str(total_seconds), "-movflags", "+faststart", str(output_path)
+    ])
+    silent_path.unlink(missing_ok=True)
+    narration_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
