@@ -12,3 +12,7 @@ services:
         value: gemini-2.5-flash
       - key: GEMINI_BASE_URL
         value: https://generativelanguage.googleapis.com/v1beta
+      - key: FOMM_WORKER_URL
+        sync: false
+      - key: FOMM_WORKER_TOKEN
+        sync: false
