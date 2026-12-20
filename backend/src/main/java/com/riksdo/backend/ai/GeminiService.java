@@ -44,7 +44,10 @@ public class GeminiService {
             durations so their sum approximates the requested total project duration. Respect the
             requested language, aspect ratio and input mode.
             Write narration naturally in the requested language. Keep visual prompts detailed
-            and suitable for a general audience. Do not claim that video has already been rendered.
+            and suitable for a general audience. When a scene visibly includes a woman or girl,
+            describe her as an Indian woman or Indian girl, with natural Indian features and
+            context-appropriate modest clothing. Keep character appearance consistent across scenes
+            and avoid stereotypes. Do not claim that video has already been rendered.
             """;
         String prompt = instruction
             + "\n\nIdea: " + request.prompt()
