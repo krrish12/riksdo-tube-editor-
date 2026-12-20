@@ -116,6 +116,14 @@ public class StoryboardRenderService {
                 String prompt = rawPrompt == null ? "" : String.valueOf(rawPrompt).trim();
                 if (prompt.isBlank()) throw new IOException("Scene " + index + " has no visual prompt.");
                 String fullPrompt = "Cinematic storyboard frame, coherent visual storytelling, high quality composition, no captions or watermarks. " + prompt;
+                String lowerPrompt = prompt.toLowerCase(java.util.Locale.ROOT);
+                boolean femaleCharacter = java.util.List.of("woman", "women", "girl", "female", "mother",
+                    "daughter", "bride", "actress", "lady", "sister", "grandmother").stream()
+                    .anyMatch(lowerPrompt::contains);
+                if (femaleCharacter && !lowerPrompt.contains("indian woman")
+                    && !lowerPrompt.contains("indian girl") && !lowerPrompt.contains("indian female")) {
+                    fullPrompt += " If a female person is visible, portray her as an Indian woman, with natural Indian features and context-appropriate, modest clothing. Keep the character consistent with the scene and avoid stereotypes.";
+                }
                 job.update("Generating AI image " + index + " of " + scenes.size() + "…");
                 byte[] image = generateImageRateLimited(fullPrompt, aspectRatio, job, index);
                 Path imageFile = root.resolve(String.format("scene-%02d.jpg", index));
