@@ -9,25 +9,30 @@ import cv2
 import numpy as np
 
 
-def cinematic_frame(image, width, height, progress, scene_index):
-    ih, iw = image.shape[:2]
-    # Gentle alternating push-in / pull-out with a slow horizontal drift.
-    direction = 1.0 if scene_index % 2 == 0 else -1.0
-    zoom = 1.04 + 0.12 * progress
-    scaled_w = max(width, int(width * zoom))
-    scaled_h = max(height, int(height * zoom))
-    resized = cv2.resize(image, (scaled_w, scaled_h), interpolation=cv2.INTER_CUBIC)
-    extra_x = max(0, scaled_w - width)
-    extra_y = max(0, scaled_h - height)
-    drift = (progress - 0.5) * 0.65 * direction
-    x = int(extra_x * (0.5 + drift))
-    y = int(extra_y * (0.5 - drift * 0.25))
-    x = max(0, min(extra_x, x))
-    y = max(0, min(extra_y, y))
-    frame = resized[y:y + height, x:x + width].copy()
-    # Subtle cinematic contrast and color treatment without changing image identity.
-    frame = cv2.convertScaleAbs(frame, alpha=1.06, beta=-3)
-    return frame
+def prepare_scene(image, width, height):
+    # Overscan once so each frame can move independently without black borders.
+    return cv2.resize(
+        image,
+        (int(width * 1.28), int(height * 1.28)),
+        interpolation=cv2.INTER_LINEAR,
+    )
+
+
+def cinematic_frame(prepared, width, height, progress, scene_index):
+    ph, pw = prepared.shape[:2]
+    # Slow push-in plus a visible lateral camera drift, alternating direction.
+    zoom = 1.03 + 0.17 * progress
+    crop_w = max(width, min(pw, int(pw / zoom)))
+    crop_h = max(height, min(ph, int(ph / zoom)))
+    max_x = max(0, pw - crop_w)
+    max_y = max(0, ph - crop_h)
+    direction = 1 if scene_index % 2 == 0 else -1
+    travel = 0.18 + 0.64 * progress
+    x = int(max_x * (travel if direction > 0 else 1.0 - travel))
+    y = int(max_y * (0.35 + 0.30 * progress))
+    crop = prepared[y:y + crop_h, x:x + crop_w]
+    frame = cv2.resize(crop, (width, height), interpolation=cv2.INTER_LINEAR)
+    return cv2.convertScaleAbs(frame, alpha=1.06, beta=-3)
 
 
 def run(command):
@@ -50,24 +55,27 @@ def main():
     writer = cv2.VideoWriter(str(silent_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
     if not writer.isOpened():
         raise RuntimeError("OpenCV could not initialize the MP4 video writer.")
+    previous_scene_frame = None
     try:
         for scene_index, scene in enumerate(scenes):
             image = cv2.imread(str(scene["image"]), cv2.IMREAD_COLOR)
             if image is None:
                 raise RuntimeError("Could not read storyboard image: " + str(scene["image"]))
+            prepared = prepare_scene(image, width, height)
             seconds = max(1, int(scene["durationSeconds"]))
             frame_count = seconds * fps
+            previous_frame = None
             for frame_number in range(frame_count):
                 progress = frame_number / max(1, frame_count - 1)
-                if frame_number == 0:
-                    prepared = cv2.resize(image, (max(width, int(width * 1.16)), max(height, int(height * 1.16))), interpolation=cv2.INTER_LINEAR)
-                ph, pw = prepared.shape[:2]
-                zoom = 1.04 + 0.12 * progress
-                cw = max(width, min(pw, int(width * 1.16 / zoom)))
-                ch = max(height, min(ph, int(height * 1.16 / zoom)))
-                crop = prepared[(ph-ch)//2:(ph-ch)//2+ch, (pw-cw)//2:(pw-cw)//2+cw]
-                frame = cv2.resize(crop, (width, height), interpolation=cv2.INTER_LINEAR)
-                writer.write(cv2.convertScaleAbs(frame, alpha=1.04, beta=-2))
+                frame = cinematic_frame(prepared, width, height, progress, scene_index)
+                # Short cross-dissolve between scenes instead of abrupt slideshow cuts.
+                fade_frames = max(1, int(fps * 0.45))
+                if scene_index > 0 and frame_number < fade_frames and previous_scene_frame is not None:
+                    alpha = (frame_number + 1) / fade_frames
+                    frame = cv2.addWeighted(previous_scene_frame, 1.0 - alpha, frame, alpha, 0)
+                writer.write(frame)
+                previous_frame = frame
+            previous_scene_frame = previous_frame
     finally:
         writer.release()
 
@@ -82,11 +90,19 @@ def main():
         "telugu": "te-IN-ShrutiNeural",
         "hindi": "hi-IN-SwaraNeural",
         "english": "en-IN-NeerjaNeural",
+        "tamil": "ta-IN-PallaviNeural",
+        "kannada": "kn-IN-SapnaNeural",
+        "malayalam": "ml-IN-SobhanaNeural",
+        "marathi": "mr-IN-AarohiNeural",
+        "bengali": "bn-IN-TanishaaNeural",
     }
     voice = voices.get(language, "en-IN-NeerjaNeural")
     narration_path = output_path.with_name("voiceover.mp3")
     edge_tts = "/opt/venv/bin/edge-tts"
-    run([edge_tts, "--voice", voice, "--text", narration, "--write-media", str(narration_path)])
+    # Slightly slower pacing and explicit punctuation help neural TTS sound less rushed.
+    narration = narration.replace("…", ". ").replace(";", ", ")
+    run([edge_tts, "--voice", voice, "--rate=-8%", "--pitch=+0Hz",
+         "--text", narration, "--write-media", str(narration_path)])
     # Keep the full video duration; optionally mix user-selected background music under narration.
     music_path = data.get("musicPath")
     if music_path and Path(music_path).is_file():
