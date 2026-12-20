@@ -16,3 +16,7 @@ services:
         sync: false
       - key: FOMM_WORKER_TOKEN
         sync: false
+      - key: DIFFUSERS_WORKER_URL
+        sync: false
+      - key: DIFFUSERS_WORKER_TOKEN
+        sync: false
