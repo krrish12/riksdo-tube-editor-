@@ -47,6 +47,10 @@ public class StoryboardRenderService {
     }
 
     public JobView submit(Map<String, Object> storyboard, String aspectRatio, String language) {
+        return submit(storyboard, aspectRatio, language, null);
+    }
+
+    public JobView submit(Map<String, Object> storyboard, String aspectRatio, String language, String musicBase64) {
         Object raw = storyboard.get("scenes");
         if (!(raw instanceof List<?> scenes) || scenes.size() < 2 || scenes.size() > 20) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Storyboard must contain 2 to 20 scenes.");
@@ -58,7 +62,7 @@ public class StoryboardRenderService {
         Job job = new Job();
         job.total = scenes.size();
         jobs.put(id, job);
-        executor.submit(() -> render(id, job, scenes, aspectRatio, language));
+        executor.submit(() -> render(id, job, scenes, aspectRatio, language, musicBase64));
         return view(id, job);
     }
 
@@ -81,7 +85,7 @@ public class StoryboardRenderService {
         return new JobView(id, job.status, job.completed, job.total, job.message, job.error);
     }
 
-    private void render(String id, Job job, List<?> scenes, String aspectRatio, String language) {
+    private void render(String id, Job job, List<?> scenes, String aspectRatio, String language, String musicBase64) {
         Path root = null;
         try {
             job.status = "RUNNING";
@@ -107,19 +111,28 @@ public class StoryboardRenderService {
                 durations.add(seconds);
                 job.completed = index;
             }
-            job.update("Adding cinematic camera motion and generating voice-over…");
+            job.update("Adding cinematic camera motion, voice-over and background music…");
             Path manifest = root.resolve("manifest.json");
+            Path musicFile = null;
+            if (musicBase64 != null && !musicBase64.isBlank()) {
+                byte[] musicBytes = java.util.Base64.getDecoder().decode(musicBase64);
+                if (musicBytes.length > 15 * 1024 * 1024) throw new IOException("Background music must be 15 MB or smaller.");
+                musicFile = root.resolve("background-music");
+                Files.write(musicFile, musicBytes);
+            }
             StringBuilder json = new StringBuilder();
-            json.append("{\\"aspectRatio\\":").append(jsonString(aspectRatio))
-                .append(",\\"language\\":").append(jsonString(language)).append(",\\"scenes\\":[");
+            json.append("{\"aspectRatio\":").append(jsonString(aspectRatio))
+                .append(",\"language\":").append(jsonString(language));
+            if (musicFile != null) json.append(",\"musicPath\":").append(jsonString(musicFile.toAbsolutePath().toString()));
+            json.append(",\"scenes\":[");
             for (int i = 0; i < images.size(); i++) {
                 if (i > 0) json.append(",");
                 Object original = scenes.get(i);
                 String narration = original instanceof Map<?, ?> map && map.get("narration") != null
                     ? String.valueOf(map.get("narration")) : "";
-                json.append("{\\"image\\":").append(jsonString(images.get(i).toAbsolutePath().toString()))
-                    .append(",\\"narration\\":").append(jsonString(narration))
-                    .append(",\\"durationSeconds\\":").append(durations.get(i)).append("}");
+                json.append("{\"image\":").append(jsonString(images.get(i).toAbsolutePath().toString()))
+                    .append(",\"narration\":").append(jsonString(narration))
+                    .append(",\"durationSeconds\":").append(durations.get(i)).append("}");
             }
             json.append("]}");
             Files.writeString(manifest, json.toString(), StandardCharsets.UTF_8);
