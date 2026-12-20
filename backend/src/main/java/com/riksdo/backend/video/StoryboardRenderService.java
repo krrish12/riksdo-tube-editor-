@@ -110,11 +110,16 @@ public class StoryboardRenderService {
             job.update("Adding cinematic camera motion and generating voice-over…");
             Path manifest = root.resolve("manifest.json");
             StringBuilder json = new StringBuilder();
-            json.append("{\"aspectRatio\":\"").append(aspectRatio).append("\",\"scenes\":[");
+            json.append("{\\"aspectRatio\\":").append(jsonString(aspectRatio))
+                .append(",\\"language\\":").append(jsonString(language)).append(",\\"scenes\\":[");
             for (int i = 0; i < images.size(); i++) {
                 if (i > 0) json.append(",");
-                json.append("{\"image\":\"").append(images.get(i).toAbsolutePath())
-                    .append("\",\"durationSeconds\":").append(durations.get(i)).append("}");
+                Object original = scenes.get(i);
+                String narration = original instanceof Map<?, ?> map && map.get("narration") != null
+                    ? String.valueOf(map.get("narration")) : "";
+                json.append("{\\"image\\":").append(jsonString(images.get(i).toAbsolutePath().toString()))
+                    .append(",\\"narration\\":").append(jsonString(narration))
+                    .append(",\\"durationSeconds\\":").append(durations.get(i)).append("}");
             }
             json.append("]}");
             Files.writeString(manifest, json.toString(), StandardCharsets.UTF_8);
