@@ -210,4 +210,45 @@ class GeminiApi {
             }
             output
         }
+
+    // Calls the backend inference proxy; model weights and inference stay on the Python worker.
+    suspend fun runDiffusersInference(
+        storyboardJson: String,
+        aspectRatio: String,
+        outputFile: File,
+        model: String = "stabilityai/sd-turbo",
+        device: String = "auto"
+    ): File = withContext(Dispatchers.IO) {
+        val storyboard = try { JSONObject(storyboardJson) }
+            catch (error: Exception) { throw IOException("Storyboard JSON is invalid.", error) }
+        val payload = JSONObject()
+            .put("storyboard", storyboard)
+            .put("aspectRatio", aspectRatio)
+            .put("fps", 24)
+            .put("model", model)
+            .put("device", device)
+        val inferenceClient = client.newBuilder()
+            .readTimeout(12, TimeUnit.MINUTES)
+            .writeTimeout(2, TimeUnit.MINUTES)
+            .callTimeout(13, TimeUnit.MINUTES)
+            .build()
+        val callRequest = request("/api/v1/videos/inference/generate", payload)
+            .newBuilder().header("Accept", "video/mp4").build()
+        inferenceClient.newCall(callRequest).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = response.body?.string().orEmpty()
+                    .replace(Regex("\\\\s+"), " ").take(400)
+                throw IOException("Inference backend HTTP ${response.code}: ${detail.ifBlank { response.message }}")
+            }
+            val body = response.body ?: throw IOException("Inference worker returned an empty MP4.")
+            outputFile.outputStream().use { destination ->
+                body.byteStream().use { it.copyTo(destination) }
+            }
+        }
+        if (!outputFile.isFile || outputFile.length() == 0L) {
+            throw IOException("Inference worker returned an empty MP4.")
+        }
+        outputFile
+    }
+
 }
