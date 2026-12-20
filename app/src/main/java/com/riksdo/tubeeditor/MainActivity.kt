@@ -309,31 +309,31 @@ private fun RiksdoApp() {
                         Text("Storyboard MP4 fallback (animated images)", fontWeight = FontWeight.SemiBold)
                         Text("Riksdo asks a hosted image model to create each storyboard scene, then assembles the images into an MP4. No local GPU or worker setup is needed.", color = Color.LightGray, fontSize = 12.sp)
                         Text("Images are generated one scene at a time. If the free image provider is busy, Riksdo will retry automatically; generation time depends on provider availability.", color = Color.LightGray, fontSize = 11.sp)
-                        Text("Diffusers worker inference (animated-image fallback)", fontWeight = FontWeight.SemiBold, color = Accent)
-                        Text("Uses the configured Python Diffusers worker to generate scene images and assemble an MP4. It is not temporal AI video; a worker URL and suitable compute are required.", color = Color.LightGray, fontSize = 12.sp)
+                        Text("Wan2.1 AI video generation", fontWeight = FontWeight.SemiBold, color = Accent)
+                        Text("Generates real moving video clips from each scene prompt using Wan2.1 T2V 1.3B. Requires a configured NVIDIA GPU worker; CPU-only Render is not supported.", color = Color.LightGray, fontSize = 12.sp)
                         Button(enabled = !videoLoading && storyboard.isNotBlank(), onClick = {
                             videoLoading = true
                             mergedVideoFile = null
-                            videoStatus = "Sending storyboard to the Diffusers worker…"
+                            videoStatus = "Sending storyboard to Wan2.1 GPU inference…"
                             scope.launch {
                                 try {
                                     val editedStoryboard = applySceneEdits(storyboard, sceneEdits)
-                                    val output = java.io.File(context.cacheDir, "riksdo-diffusers-video.mp4")
+                                    val output = java.io.File(context.cacheDir, "riksdo-wan-video.mp4")
                                     GeminiApi().runDiffusersInference(
                                         storyboardJson = editedStoryboard,
                                         aspectRatio = format,
                                         outputFile = output
                                     )
                                     mergedVideoFile = output
-                                    videoStatus = "Diffusers worker MP4 is ready. Save it to your device."
+                                    videoStatus = "Wan2.1 AI video is ready. Save it to your device."
                                 } catch (error: Exception) {
-                                    videoStatus = error.message ?: "Diffusers worker inference failed."
+                                    videoStatus = error.message ?: "Wan2.1 video generation failed."
                                 } finally {
                                     videoLoading = false
                                 }
                             }
                         }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (videoLoading) "Running Diffusers worker…" else "Generate with Diffusers worker")
+                            Text(if (videoLoading) "Generating Wan2.1 video…" else "Generate real AI video with Wan2.1")
                         }
                         Text("FOMM scene animation", fontWeight = FontWeight.SemiBold, color = Accent)
                         Text("Animate a selected still image using motion from a reference clip. Requires a configured GPU worker and pretrained checkpoint.", color = Color.LightGray, fontSize = 12.sp)
