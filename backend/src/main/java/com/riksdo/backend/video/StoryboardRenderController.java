@@ -46,6 +46,12 @@ public class StoryboardRenderController {
         return service.status(jobId);
     }
 
+    @GetMapping("/{jobId}/scenes/{sceneIndex}/preview")
+    public ResponseEntity<FileSystemResource> scenePreview(@PathVariable String jobId, @PathVariable int sceneIndex) {
+        Path file = service.scenePreview(jobId, sceneIndex);
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).body(new FileSystemResource(file));
+    }
+
     @GetMapping("/{jobId}/download")
     public ResponseEntity<FileSystemResource> download(@PathVariable String jobId) {
         Path file = service.output(jobId);
