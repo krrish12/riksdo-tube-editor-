@@ -52,7 +52,6 @@ private fun RiksdoApp() {
     var storyboard by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var videoOperation by remember { mutableStateOf("") }
-    var videoFileId by remember { mutableStateOf("") }
     var mergedVideoFile by remember { mutableStateOf<java.io.File?>(null) }
     var videoStatus by remember { mutableStateOf("") }
     var videoLoading by remember { mutableStateOf(false) }
@@ -63,7 +62,7 @@ private fun RiksdoApp() {
         selectedImage = uri
     }
     val saveVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
-        if (uri != null && (videoFileId.isNotBlank() || mergedVideoFile != null)) {
+        if (uri != null && mergedVideoFile != null) {
             videoLoading = true
             videoStatus = "Downloading your MP4…"
             scope.launch {
@@ -72,11 +71,11 @@ private fun RiksdoApp() {
                         ?: throw IllegalStateException("Could not open the selected save location.")
                     destination.use { output ->
                         val assembled = mergedVideoFile
-                        if (assembled != null && assembled.exists()) {
-                            FileInputStream(assembled).use { it.copyTo(output) }
-                        } else {
-                            output.write(GeminiApi().downloadVideo(videoFileId))
+                            ?: throw IllegalStateException("The generated MP4 is not available.")
+                        if (!assembled.exists()) {
+                            throw IllegalStateException("The generated MP4 file no longer exists. Generate the video again.")
                         }
+                        FileInputStream(assembled).use { it.copyTo(output) }
                     }
                     videoStatus = "MP4 saved successfully."
                 } catch (error: Exception) {
@@ -204,7 +203,6 @@ private fun RiksdoApp() {
                         Text("Images are generated one scene at a time. If the free image provider is busy, Riksdo will retry automatically; generation time depends on provider availability.", color = Color.LightGray, fontSize = 11.sp)
                         Button(enabled = !videoLoading && storyboard.isNotBlank(), onClick = {
                             videoLoading = true
-                            videoFileId = ""
                             videoOperation = ""
                             mergedVideoFile = null
                             videoStatus = "Starting AI image generation…"
